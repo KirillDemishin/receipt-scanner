@@ -81,6 +81,10 @@ function setupEvents() {
         e.target.value = '';
         if (f) processImage(f, false);
     });
+    document.getElementById('addManualBtn').addEventListener('click', function() {
+        // Пустой редактор: пользователь вбивает позиции без фото
+        showReviewModal(null, null);
+    });
     document.querySelectorAll('.tab-btn').forEach(function(btn) {
         btn.addEventListener('click', function() {
             switchTab(btn.dataset.tab);
