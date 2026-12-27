@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Сканер чеков</title>
-    <link rel="stylesheet" href="style.css?v=8">
+    <link rel="stylesheet" href="style.css?v=9">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#007bff">
 </head>
@@ -78,6 +78,8 @@
             <div class="actions">
                 <button id="exportCsvBtn" class="btn btn-secondary">Экспорт CSV</button>
                 <button id="exportJsonBtn" class="btn btn-secondary">Экспорт JSON</button>
+                <button id="importJsonBtn" class="btn btn-secondary">Импорт JSON</button>
+                <input type="file" id="importInput" accept=".json,application/json" style="display: none;">
             </div>
         </main>
     </div>
@@ -99,6 +101,6 @@
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="parser.js?v=7"></script>
-    <script src="app.js?v=8"></script>
+    <script src="app.js?v=9"></script>
 </body>
 </html>

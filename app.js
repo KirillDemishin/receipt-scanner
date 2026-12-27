@@ -93,6 +93,14 @@ function setupEvents() {
     document.getElementById('addCouponBtn').addEventListener('click', addCoupon);
     document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
     document.getElementById('exportJsonBtn').addEventListener('click', exportJson);
+    document.getElementById('importJsonBtn').addEventListener('click', function() {
+        document.getElementById('importInput').click();
+    });
+    document.getElementById('importInput').addEventListener('change', function(e) {
+        var f = e.target.files[0];
+        e.target.value = '';
+        if (f) handleImportFile(f);
+    });
     document.querySelector('.close-btn').addEventListener('click', closeModal);
     document.getElementById('cancelBtn').addEventListener('click', closeModal);
     document.getElementById('saveBtn').addEventListener('click', saveReceipt);
@@ -587,6 +595,7 @@ function addCoupon() {
         number: document.getElementById('couponNumber').value.trim(),
         discount: discount,
         until: document.getElementById('couponUntil').value || '',
+        used: false,
         createdAt: new Date().toISOString()
     });
     saveDB(db);
@@ -606,12 +615,18 @@ function renderCoupons() {
     var db = getDB();
     var today = new Date();
     var todayStr = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
-    // Сначала действующие (ближайший срок сверху), потом без срока, потом просроченные
+    // Сначала действующие (ближайший срок сверху), потом использованные, потом просроченные
+    var group = function(c) {
+        if (c.used) return 1;
+        if (c.until && c.until < todayStr) return 2;
+        return 0;
+    };
     var coupons = db.coupons.slice().sort(function(a, b) {
-        var ae = a.until && a.until < todayStr, be = b.until && b.until < todayStr;
-        if (ae !== be) return ae ? 1 : -1;
-        if (a.until && b.until) return a.until < b.until ? -1 : (a.until > b.until ? 1 : 0);
-        return a.until ? -1 : (b.until ? 1 : 0);
+        var ga = group(a), gb = group(b);
+        if (ga !== gb) return ga - gb;
+        if (a.until && b.until && a.until !== b.until) return a.until < b.until ? -1 : 1;
+        if (!!a.until !== !!b.until) return a.until ? -1 : 1;
+        return 0;
     });
     var listEl = document.getElementById('couponsList');
     if (coupons.length === 0) {
@@ -621,19 +636,34 @@ function renderCoupons() {
     var html = '';
     coupons.forEach(function(c) {
         var expired = c.until && c.until < todayStr;
+        var used = !!c.used;
         var details = [];
+        if (used) details.push('использован');
         if (c.discount !== null && c.discount !== undefined) details.push('Скидка ' + c.discount + '%');
         if (c.number) details.push('№ ' + c.number);
         if (c.until) details.push((expired ? 'просрочен ' : 'до ') + formatCouponDate(c.until));
+        var titleCls = used ? ' coupon-used' : (expired ? ' coupon-expired' : '');
         html += '<div class="list-item">' +
             '<div class="list-item-content">' +
-            '<div class="list-item-title' + (expired ? ' coupon-expired' : '') + '">' + escapeHtml(c.name) + '</div>' +
+            '<div class="list-item-title' + titleCls + '">' + escapeHtml(c.name) + '</div>' +
             '<div class="list-item-details">' + escapeHtml(details.join(' · ')) + '</div>' +
             '</div>' +
-            '<div class="list-item-actions"><button class="btn btn-small btn-danger" data-del-coupon="' + escapeHtml(c.id) + '">Удалить</button></div>' +
+            '<div class="list-item-actions">' +
+            '<button class="btn btn-small btn-secondary" data-toggle-coupon="' + escapeHtml(c.id) + '">' + (used ? 'Вернуть' : 'Использован') + '</button>' +
+            '<button class="btn btn-small btn-danger" data-del-coupon="' + escapeHtml(c.id) + '">Удалить</button>' +
+            '</div>' +
             '</div>';
     });
     listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-toggle-coupon]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var id = btn.getAttribute('data-toggle-coupon');
+            var db2 = getDB();
+            db2.coupons.forEach(function(c) { if (c.id === id) c.used = !c.used; });
+            saveDB(db2);
+            renderCoupons();
+        });
+    });
     listEl.querySelectorAll('[data-del-coupon]').forEach(function(btn) {
         btn.addEventListener('click', function() {
             if (confirm('Удалить этот купон?')) {
@@ -665,6 +695,92 @@ function exportCsv() {
 function exportJson() {
     var db = getDB();
     download(JSON.stringify(db, null, 2), 'receipts.json', 'application/json');
+}
+
+function handleImportFile(file) {
+    var reader = new FileReader();
+    reader.onload = function() { importBackup(String(reader.result || '')); };
+    reader.onerror = function() { showError('Не удалось прочитать файл'); };
+    reader.readAsText(file);
+}
+
+function importBackup(text) {
+    var incoming;
+    try { incoming = JSON.parse(text); } catch (e) { showError('Не удалось прочитать JSON'); return; }
+    if (!incoming || typeof incoming !== 'object' ||
+        (!Array.isArray(incoming.receipts) && !Array.isArray(incoming.items) && !Array.isArray(incoming.coupons))) {
+        showError('Это не файл резервной копии');
+        return;
+    }
+    var res = mergeBackup(getDB(), incoming);
+    saveDB(res.db);
+    loadData();
+    showSuccess('Импорт завершён. Добавлено записей: ' + res.added);
+}
+
+function mergeBackup(current, incoming) {
+    var db = {
+        receipts: (current.receipts || []).slice(),
+        items: (current.items || []).slice(),
+        coupons: (current.coupons || []).slice()
+    };
+    var added = 0;
+    var now = new Date().toISOString();
+    var str = function(v) { return typeof v === 'string' ? v : ''; };
+    var num = function(v) { return typeof v === 'number' && isFinite(v) ? v : null; };
+    var addUnique = function(list, obj) {
+        if (!list.some(function(x) { return x.id === obj.id; })) {
+            list.push(obj);
+            added++;
+        }
+    };
+    (Array.isArray(incoming.receipts) ? incoming.receipts : []).forEach(function(r) {
+        if (!r || typeof r !== 'object' || !str(r.id)) return;
+        var total = num(r.total);
+        if (total === null || total < 0) return;
+        addUnique(db.receipts, {
+            id: r.id,
+            createdAt: typeof r.createdAt === 'string' ? r.createdAt : now,
+            qr: (r.qr && typeof r.qr === 'object') ? r.qr : null,
+            total: total
+        });
+    });
+    // Товар без своего чека (после слияния) — мусор
+    var receiptIds = {};
+    db.receipts.forEach(function(r) { receiptIds[r.id] = true; });
+    (Array.isArray(incoming.items) ? incoming.items : []).forEach(function(it) {
+        if (!it || typeof it !== 'object' || !str(it.id)) return;
+        var name = str(it.name).trim();
+        var qty = num(it.qty), price = num(it.price), sum = num(it.sum);
+        if (!name || qty === null || qty <= 0 || price === null || price < 0 || sum === null || sum < 0) return;
+        if (!receiptIds[str(it.receiptId)]) return;
+        addUnique(db.items, {
+            id: it.id,
+            receiptId: str(it.receiptId),
+            name: name,
+            qty: qty,
+            price: price,
+            sum: sum,
+            createdAt: typeof it.createdAt === 'string' ? it.createdAt : now
+        });
+    });
+    (Array.isArray(incoming.coupons) ? incoming.coupons : []).forEach(function(c) {
+        if (!c || typeof c !== 'object' || !str(c.id)) return;
+        var name = str(c.name).trim();
+        if (!name) return;
+        var discount = num(c.discount);
+        if (discount !== null && discount < 0) discount = null;
+        addUnique(db.coupons, {
+            id: c.id,
+            name: name,
+            number: str(c.number),
+            discount: discount,
+            until: /^\d{4}-\d{2}-\d{2}$/.test(str(c.until)) ? c.until : '',
+            used: !!c.used,
+            createdAt: typeof c.createdAt === 'string' ? c.createdAt : now
+        });
+    });
+    return { db: db, added: added };
 }
 
 function download(content, filename, mime) {
