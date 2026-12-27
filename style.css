@@ -78,6 +78,7 @@ body {
 .app-header h1 {
     font-size: 1.5rem;
     font-weight: 600;
+    text-shadow: 0 0 10px rgba(255,255,255,0.8), 0 0 20px var(--neon-glow);
 }
 
 .app-main {
@@ -112,12 +113,20 @@ body {
 
 .btn-primary:hover {
     background-color: var(--accent-hover);
+    box-shadow: 0 0 20px var(--neon-glow), 0 0 36px rgba(255,46,230,0.25);
+    transform: translateY(-1px);
 }
 
 .btn-secondary {
     background-color: var(--btn-bg);
     color: white;
     box-shadow: 0 0 12px var(--neon-glow);
+}
+
+.btn-secondary:hover {
+    background-color: var(--btn-hover);
+    box-shadow: 0 0 18px var(--neon-glow);
+    transform: translateY(-1px);
 }
 
 .btn-secondary:hover {
@@ -149,9 +158,10 @@ body {
 
 .progress-fill {
     height: 100%;
-    background-color: var(--accent);
+    background: linear-gradient(90deg, var(--neon), var(--neon2));
     width: 0%;
     transition: width 0.3s ease;
+    box-shadow: 0 0 10px var(--neon-glow);
 }
 
 .progress-text {
@@ -224,6 +234,12 @@ body {
     border-radius: 8px;
     font-size: 16px;
     margin-bottom: 0.75rem;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.coupon-form input:focus {
+    border-color: var(--neon);
+    box-shadow: 0 0 8px var(--neon-glow);
 }
 
 .coupon-form-row {
