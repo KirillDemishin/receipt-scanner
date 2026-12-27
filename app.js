@@ -535,6 +535,11 @@ function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     var proto = window.location.protocol;
     if (proto !== 'http:' && proto !== 'https:') return;
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function() {
+        // Новый SW взял управление — перезагружаем страницу один раз, чтобы применить обновление
+        if (hadController) window.location.reload();
+    });
     navigator.serviceWorker.register('sw.js').catch(function(e) { console.log('SW error', e); });
 }
 

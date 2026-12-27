@@ -1,10 +1,10 @@
-const CACHE_NAME = 'receipt-scanner-v2';
+const CACHE_NAME = 'receipt-scanner-v3';
 const urlsToCache = [
   './',
   './index.html',
-  './style.css',
-  './parser.js',
-  './app.js',
+  './style.css?v=3',
+  './parser.js?v=3',
+  './app.js?v=3',
   './tests.html',
   './manifest.webmanifest',
   './icon.svg'
@@ -37,38 +37,25 @@ self.addEventListener('activate', event => {
   );
 });
 
-// Обработка запросов: только локальные (same-origin) файлы
+// Сеть — первый приоритет для локальных файлов, кэш — запасной вариант (офлайн)
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) {
     return; // не перехватывать кросс-домен
   }
   event.respondWith(
-    caches.match(event.request)
+    fetch(event.request)
       .then(response => {
-        // Кэш - первый приоритет
-        if (response) {
-          return response;
+        if (response && response.status === 200 && response.type === 'basic') {
+          const responseToCache = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseToCache));
         }
-        
-        // Не в кэше - запрос к сети
-        return fetch(event.request).then(
-          response => {
-            // Проверяем валидность ответа
-            if (!response || response.status !== 200 || response.type !== 'basic') {
-              return response;
-            }
-            
-            // Кэшируем новый ответ
-            const responseToCache = response.clone();
-            caches.open(CACHE_NAME)
-              .then(cache => {
-                cache.put(event.request, responseToCache);
-              });
-            
-            return response;
-          }
-        );
+        return response;
       })
+      .catch(() => caches.match(event.request).then(cached => {
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') return caches.match('./index.html');
+        return Response.error();
+      }))
   );
 });
