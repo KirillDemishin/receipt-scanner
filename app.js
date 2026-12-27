@@ -95,7 +95,7 @@ function processImage(file, qrOnly) {
             showProgress(true);
             // OCR запускается только если не в режиме «только QR»; ждём готовности воркера
             var ocrP = (qrOnly || !ocrWorkerPromise) ? Promise.resolve(null)
-                : ocrWorkerPromise.then(function() { return recognizeFile(file); }).catch(function(e) { console.error('OCR error', e); return null; });
+                : ocrWorkerPromise.then(function() { return recognizeCanvas(preprocessForOcr(img)); }).catch(function(e) { console.error('OCR error', e); return null; });
             var qrP = detectQR(img).catch(function() { return null; });
             Promise.all([ocrP, qrP]).then(function(results) {
                 showReviewModal(results[0], results[1]);
@@ -116,12 +116,52 @@ function showProgress(show) {
     if (el) el.style.display = show ? 'block' : 'none';
 }
 
-function recognizeFile(file) {
+function recognizeCanvas(canvas) {
     if (!ocrWorker) return Promise.reject(new Error('OCR не готов'));
-    // File — поддерживаемый Tesseract.js формат (надёжнее HTMLImageElement)
-    return ocrWorker.recognize(file).then(function(res) {
-        return res.data.text;
+    return new Promise(function(resolve, reject) {
+        canvas.toBlob(function(blob) {
+            if (!blob) { reject(new Error('Не удалось подготовить изображение')); return; }
+            ocrWorker.recognize(blob).then(function(res) { resolve(res.data.text); }, reject);
+        }, 'image/jpeg', 0.95);
     });
+}
+
+// Подготовка фото для OCR: масштаб, оттенки серого, растяжка контраста
+function preprocessForOcr(img) {
+    var w0 = img.naturalWidth || img.width;
+    var h0 = img.naturalHeight || img.height;
+    var maxSide = 2200, minSide = 1600;
+    var max0 = Math.max(w0, h0);
+    var scale = Math.min(1, maxSide / max0);
+    if (max0 * scale < minSide) scale = minSide / max0;
+    var w = Math.round(w0 * scale), h = Math.round(h0 * scale);
+    var canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    var imageData = ctx.getImageData(0, 0, w, h);
+    var d = imageData.data;
+    var n = w * h;
+    var gray = new Uint8ClampedArray(n);
+    var hist = new Uint32Array(256);
+    for (var i = 0, j = 0; i < d.length; i += 4, j++) {
+        var g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0;
+        gray[j] = g;
+        hist[g]++;
+    }
+    // Границы контраста по 2% перцентилям
+    var lo = 0, hi = 255, acc = 0, cut = n * 0.02;
+    for (var v = 0; v < 256; v++) { acc += hist[v]; if (acc >= cut) { lo = v; break; } }
+    acc = 0;
+    for (var v2 = 255; v2 >= 0; v2--) { acc += hist[v2]; if (acc >= cut) { hi = v2; break; } }
+    var range = Math.max(1, hi - lo);
+    for (var k = 0, j2 = 0; k < d.length; k += 4, j2++) {
+        var val = ((gray[j2] - lo) * 255 / range) | 0;
+        if (val < 0) val = 0; else if (val > 255) val = 255;
+        d[k] = val; d[k + 1] = val; d[k + 2] = val;
+    }
+    ctx.putImageData(imageData, 0, 0);
+    return canvas;
 }
 
 function detectQR(img) {
@@ -231,8 +271,18 @@ function showReviewModal(ocrText, qrText) {
         var parsed = window.ReceiptParser.parseReceiptText(ocrText);
         items = parsed.items;
     }
+    var qrSum = (qrData && qrData.isReceiptQr && qrData.sum > 0) ? qrData.sum : null;
+    if (qrSum !== null) {
+        // Сумма из QR — эталон: позиция больше всего чека — явная ошибка OCR
+        items = items.filter(function(it) { return it.sum <= qrSum + 0.01; });
+    }
     if (items.length === 0) {
         html += '<div class="error-message">OCR не распознал товары. Добавьте их вручную.</div>';
+    } else if (qrSum !== null) {
+        var itemsSum = items.reduce(function(s, it) { return s + it.sum; }, 0);
+        if (Math.abs(itemsSum - qrSum) > 0.02) {
+            html += '<div class="error-message">Сумма товаров (' + itemsSum.toFixed(2) + ' ₽) не совпадает с суммой чека из QR (' + qrSum.toFixed(2) + ' ₽). Проверьте строки вручную.</div>';
+        }
     }
 
     // Таблица-редактор товаров
@@ -357,11 +407,12 @@ function saveReceipt() {
         showError('Добавьте хотя бы один товар с непустым названием и суммой > 0, либо есть метаданные QR.');
         return;
     }
+    // Сумма из QR — эталон; если QR нет, считаем по товарам
     var total;
-    if (validItems.length > 0) {
-        total = validItems.reduce(function(s, it) { return s + it.sum; }, 0);
+    if (reviewState.qr && reviewState.qr.sum > 0) {
+        total = reviewState.qr.sum;
     } else {
-        total = reviewState.qr.sum || 0;
+        total = validItems.reduce(function(s, it) { return s + it.sum; }, 0);
     }
     // Создаем receipt
     var db = getDB();

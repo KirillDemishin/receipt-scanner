@@ -7,7 +7,7 @@ window.ReceiptParser = {
             .split('\n')
             .map(function(l) { return l.trim(); })
             .filter(function(l) { return l.length > 0; })
-            .map(function(l) { return l.replace(/[-−–]/g, '-').replace(/\s+/g, ' '); });
+            .map(function(l) { return l.replace(/[-−–—]/g, '-').replace(/\s+/g, ' '); });
 
         // Извлечение итога (последнее число в строке с итогом)
         const total = this.extractTotal(lines);
@@ -16,7 +16,7 @@ window.ReceiptParser = {
         const filtered = this.filterStopWords(lines);
 
         // Парсинг товаров
-        const items = this.parseItems(filtered);
+        const items = this.parseItems(filtered, total);
 
         return { items: items, total: total };
     },
@@ -92,13 +92,13 @@ window.ReceiptParser = {
     },
 
     // Списки стоп-слов
-    stopWords: ['итог', 'итого', 'всего', 'подытог', 'к оплате', 'оплата', 'безналич', 'наличн',
-        'получено', 'сдача', 'карт', 'мир', 'visa', 'mastercard', 'эквайринг', 'платежн',
-        'терминал', 'ндс', 'без ндс', 'сно', 'система налогообложения', 'кассир', 'продавец',
-        'смена', 'чек', 'фн', 'фд', 'фп', 'рн ккт', 'зн ккт', 'ккт', 'инн', 'кпп',
-        'офд', 'адрес', 'место расчет', 'сайт', 'nalog', 'www\\.', 'тел', 'e-mail',
-        'приход', 'расход', 'возврат', 'спасибо', 'добро пожаловать', 'ждем вас',
-        'приходите', 'скидка', 'акция', 'подарок', 'ваш чек', 'qr', 'итог'],
+    stopWords: ['итог', 'итого', 'всего', 'подытог', 'к оплате', 'оплата', 'сумма', 'включая', 'налог',
+        'безналич', 'наличн', 'получено', 'сдача', 'карт', 'карта', 'картой', 'мир', 'visa', 'mastercard',
+        'эквайринг', 'платежн', 'терминал', 'ндс', 'без ндс', 'сно', 'система налогообложения', 'кассир',
+        'продавец', 'смена', 'чек', 'фн', 'фд', 'фп', 'рн ккт', 'зн ккт', 'ккт', 'инн', 'кпп',
+        'офд', 'адрес', 'место расчетов', 'сайт', 'nalog', 'www\\.', 'тел', 'e-mail', 'кредит', 'credit',
+        'одобрено', 'дебет', 'сбербанк', 'приход', 'расход', 'возврат', 'спасибо', 'добро пожаловать',
+        'ждем вас', 'приходите', 'скидка', 'акция', 'подарок', 'ваш чек', 'qr'],
     totalPatterns: ['итог', 'итого', 'всего', 'подытог', 'к оплате', 'оплата'],
 
     extractTotal: function(lines) {
@@ -128,58 +128,62 @@ window.ReceiptParser = {
         }).join('|'), 'i');
         const result = [];
         for (let line of lines) {
+            const clean = line.replace(/^\s*\|\s*/, '');
             // строки < 3 символов
-            if (line.length < 3) continue;
+            if (clean.length < 3) continue;
+            // маркировка/штрихкоды: [+], [M+], [H+] и т.п.
+            if (/^\[/.test(clean)) continue;
             // из одних цифр/знаков
-            if (/^[\d.,\s]+$/.test(line)) continue;
+            if (/^[\d.,\s]+$/.test(clean)) continue;
             // даты вида 26.12.2023 или 2024-12-26
-            if (/^\d{2}[./]\d{2}[./]\d{2,4}$/.test(line)) continue;
+            if (/^\d{2}[./]\d{2}[./]\d{2,4}$/.test(clean)) continue;
             // телефоны (10+ знаков)
-            if (/^[\d\s()+\-]{10,}$/.test(line)) continue;
+            if (/^[\d\s()+\-]{10,}$/.test(clean)) continue;
             // длинные числа (10+ цифр)
-            if (/\d{10,}/.test(line)) continue;
+            if (/\d{10,}/.test(clean)) continue;
             // содержит стоп-слово
-            if (stopRe.test(line)) continue;
-            result.push(line);
+            if (stopRe.test(clean)) continue;
+            result.push(clean);
         }
         return result;
     },
 
-    parseItems: function(lines) {
+    parseItems: function(lines, total) {
         const items = [];
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
 
-            // Шаблон a: name ... qty x price [= sum]
-            // Примеры: "Хлеб 1 x 100.00 =100.00", "Пакет 1 шт x 5.00 5.00"
-            let m = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(?:шт)?\s*[xх*]\s*(\d+(?:[.,]\d+)?)(\s*=\s*(\d+(?:[.,]\d+)?))?$/i);
+            // Шаблон a: name ... qty [КГ|ШТ|...] x price [sum]
+            // Примеры: "Хлеб 1 x 100.00 =100.00", "Пакет 1 шт x 5.00 5.00",
+            // "КАРТОФЕЛЬ ФАС. КГ НДС10% 2.452КГ X 54.99 134.84"
+            let m = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*[а-яa-z]{0,4}\.?\s*[xх*×]\s*(\d+(?:[.,]\d+)?)(?:\s*=?\s*(\d+(?:[.,]\d+)?))?\s*[-=]*\s*$/i);
             if (m) {
                 const name = m[1];
                 const qty = parseFloat(m[2].replace(',', '.'));
                 const price = parseFloat(m[3].replace(',', '.'));
-                let sum = m[5] ? parseFloat(m[5].replace(',', '.')) : null;
+                let sum = m[4] ? parseFloat(m[4].replace(',', '.')) : null;
                 const item = this.makeItem(name, qty, price, sum);
                 if (item) items.push(item);
                 continue;
             }
 
-            // Шаблон b: price * qty [= sum]
-            // Пример: "99.90*1.000 =99.90"
-            m = line.match(/^(\d+(?:[.,]\d+)?)\s*\*\s*(\d+(?:[.,]\d+)?)(\s*=\s*(\d+(?:[.,]\d+)?))?$/);
+            // Шаблон b: [name ...] price * qty [= sum]
+            // Пример: "99.90*1.000 =99.90", "Товар 99.90*1.000 =99.90"
+            m = line.match(/^(.*?)(\d+(?:[.,]\d+)?)\s*\*\s*(\d+(?:[.,]\d+)?)(?:\s*=\s*(\d+(?:[.,]\d+)?))?\s*$/);
             if (m) {
-                const price = parseFloat(m[1].replace(',', '.'));
-                const qty = parseFloat(m[2].replace(',', '.'));
+                const name = m[1].replace(/\s+$/, '');
+                const price = parseFloat(m[2].replace(',', '.'));
+                const qty = parseFloat(m[3].replace(',', '.'));
                 let sum = m[4] ? parseFloat(m[4].replace(',', '.')) : null;
-                const item = this.makeItem('', qty, price, sum);
+                const item = this.makeItem(name, qty, price, sum);
                 if (item) items.push(item);
                 continue;
             }
 
             // Шаблон c: name ... sum (последнее число - сумма)
-            m = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)$/i);
-            if (m && !/^\d/.test(m[1].trim())) {
-                // name не начинается с числа
+            m = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*[-=]*\s*$/);
+            if (m && /[а-яёa-z]/i.test(m[1])) {
                 const name = m[1].trim();
                 const sum = parseFloat(m[2].replace(',', '.'));
                 const item = this.makeItem(name, 1, sum, sum);
@@ -208,6 +212,10 @@ window.ReceiptParser = {
             }
         }
 
+        // Если итог чека известен, позиция больше итога — явный мусор OCR
+        if (total !== null && total > 0) {
+            return items.filter(function(it) { return it.sum <= total + 0.01; });
+        }
         return items;
     },
 
@@ -222,14 +230,22 @@ window.ReceiptParser = {
         }
         if (sum <= 0) return null;
 
-        // Очищаем название от чисел и символов
-        name = (name || '')
-            .replace(/[\d\s]*[xх*\/=]+[\d\s.]*$/i, '')
-            .replace(/^\s+|\s+$/g, '')
-            .replace(/\s+/g, ' ');
+        name = this.cleanName(name);
 
         // Пустое имя допустимо (шаблон b без имени)
         return { name: name, qty: qty, price: price, sum: sum };
+    },
+
+    cleanName: function(name) {
+        return (name || '')
+            .replace(/^\s*\|\s*/, '')
+            // НДС10%, НС10%, НДСТО% и прочие OCR-варианты
+            .replace(/Н[А-ЯA-Z]{0,4}\d{0,2}\s*%/gi, ' ')
+            // мусорный код в начале строки
+            .replace(/^\d{2,5}\s+(?=[А-ЯЁA-Z])/, '')
+            .replace(/[\d\s]*[xх*\/=]+[\d\s.]*$/i, '')
+            .replace(/^[\s|.,:;\-]+|[\s|.,:;\-]+$/g, '')
+            .replace(/\s+/g, ' ');
     },
 
     formatQrDate: function(t) {
