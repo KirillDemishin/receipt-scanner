@@ -1,4 +1,4 @@
-const CACHE_NAME = 'receipt-scanner-v1';
+const CACHE_NAME = 'receipt-scanner-v2';
 const urlsToCache = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const urlsToCache = [
 
 // Установка Service Worker и кэширование файлов
 self.addEventListener('install', event => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => {
@@ -24,7 +25,7 @@ self.addEventListener('install', event => {
 // Активация и очистка старого кэша
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(cacheNames => {
+    self.clients.claim().then(() => caches.keys()).then(cacheNames => {
       return Promise.all(
         cacheNames.map(cacheName => {
           if (cacheName !== CACHE_NAME) {

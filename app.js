@@ -29,14 +29,18 @@ function initTesseractWorker() {
     ocrWorkerPromise = Tesseract.createWorker('rus+eng', 1, {
         logger: function(m) {
             var el = document.querySelector('.progress-text');
-            if (el) {
-                if (m.status === 'recognizing text') {
-                    var p = Math.round(m.progress * 100);
-                    el.textContent = p + '%';
-                    var bar = document.querySelector('.progress-fill');
-                    if (bar) bar.style.width = p + '%';
-                }
-            }
+            if (!el) return;
+            var p = Math.round((m.progress || 0) * 100);
+            var labels = {
+                'loading tesseract core': 'Загрузка OCR…',
+                'initializing tesseract': 'Подготовка OCR…',
+                'loading language traineddata': 'Загрузка языков OCR…',
+                'initializing api': 'Подготовка OCR…',
+                'recognizing text': 'Распознавание'
+            };
+            if (labels[m.status]) el.textContent = labels[m.status] + ' ' + p + '%';
+            var bar = document.querySelector('.progress-fill');
+            if (bar) bar.style.width = p + '%';
         },
         errorHandler: function(e) { console.error('Tesseract error', e); }
     }).then(function(w) {
@@ -91,7 +95,7 @@ function processImage(file, qrOnly) {
             showProgress(true);
             // OCR запускается только если не в режиме «только QR»; ждём готовности воркера
             var ocrP = (qrOnly || !ocrWorkerPromise) ? Promise.resolve(null)
-                : ocrWorkerPromise.then(function() { return recognizeText(img); }).catch(function() { return null; });
+                : ocrWorkerPromise.then(function() { return recognizeFile(file); }).catch(function(e) { console.error('OCR error', e); return null; });
             var qrP = detectQR(img).catch(function() { return null; });
             Promise.all([ocrP, qrP]).then(function(results) {
                 showReviewModal(results[0], results[1]);
@@ -112,10 +116,10 @@ function showProgress(show) {
     if (el) el.style.display = show ? 'block' : 'none';
 }
 
-function recognizeText(img) {
+function recognizeFile(file) {
     if (!ocrWorker) return Promise.reject(new Error('OCR не готов'));
-    // Создаем canvas с изображением (для Tesseract)
-    return ocrWorker.recognize(img).then(function(res) {
+    // File — поддерживаемый Tesseract.js формат (надёжнее HTMLImageElement)
+    return ocrWorker.recognize(file).then(function(res) {
         return res.data.text;
     });
 }
@@ -185,8 +189,8 @@ function detectWithJsQR(img) {
     }
     return attempt(img, 1600, false).then(function(qr) {
         if (qr) return qr;
-        // повтор на оригинальном размере (до 3000)
-        return attempt(img, 3000, false).then(function(qr2) {
+        // повтор крупнее (до 2000, чтобы не вешать телефон)
+        return attempt(img, 2000, false).then(function(qr2) {
             if (qr2) return qr2;
             // оттенки серого на уменьшенном
             return attempt(img, 1600, true);
@@ -267,7 +271,8 @@ function showReviewModal(ocrText, qrText) {
         });
     });
 
-    // Сохранить
+    // Показываем модальное окно (в HTML оно скрыто через display:none)
+    document.getElementById('reviewModal').style.display = 'flex';
 }
 
 function createItemRowHtml(item, idx) {
