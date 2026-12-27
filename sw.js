@@ -1,10 +1,10 @@
-const CACHE_NAME = 'receipt-scanner-v7';
+const CACHE_NAME = 'receipt-scanner-v8';
 const urlsToCache = [
   './',
   './index.html',
-  './style.css?v=7',
+  './style.css?v=8',
   './parser.js?v=7',
-  './app.js?v=7',
+  './app.js?v=8',
   './tests.html',
   './manifest.webmanifest',
   './icon.svg'

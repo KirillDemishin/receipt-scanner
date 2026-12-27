@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Сканер чеков</title>
-    <link rel="stylesheet" href="style.css?v=7">
+    <link rel="stylesheet" href="style.css?v=8">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#007bff">
 </head>
@@ -39,6 +39,7 @@
             <div class="tabs">
                 <button class="tab-btn active" data-tab="items">Товары</button>
                 <button class="tab-btn" data-tab="receipts">Чеки</button>
+                <button class="tab-btn" data-tab="coupons">Купоны</button>
             </div>
             
             <div class="tab-content active" id="itemsTab">
@@ -56,6 +57,21 @@
             <div class="tab-content" id="receiptsTab">
                 <div id="receiptsList" class="list">
                     <div class="empty-state">Нет чеков</div>
+                </div>
+            </div>
+            
+            <div class="tab-content" id="couponsTab">
+                <div class="coupon-form">
+                    <input type="text" id="couponName" placeholder="Что даёт купон (напр. скидка 15% на майонез)">
+                    <input type="text" id="couponNumber" placeholder="Номер купона">
+                    <div class="coupon-form-row">
+                        <input type="number" id="couponDiscount" placeholder="Скидка, %" step="0.01" min="0">
+                        <input type="date" id="couponUntil" title="Действует до">
+                    </div>
+                    <button id="addCouponBtn" class="btn btn-primary">Добавить купон</button>
+                </div>
+                <div id="couponsList" class="list">
+                    <div class="empty-state">Нет купонов</div>
                 </div>
             </div>
             
@@ -83,6 +99,6 @@
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="parser.js?v=7"></script>
-    <script src="app.js?v=7"></script>
+    <script src="app.js?v=8"></script>
 </body>
 </html>

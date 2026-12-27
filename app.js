@@ -90,6 +90,7 @@ function setupEvents() {
     if (searchInput) {
         searchInput.addEventListener('input', renderItems);
     }
+    document.getElementById('addCouponBtn').addEventListener('click', addCoupon);
     document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
     document.getElementById('exportJsonBtn').addEventListener('click', exportJson);
     document.querySelector('.close-btn').addEventListener('click', closeModal);
@@ -454,9 +455,15 @@ function saveReceipt() {
 function getDB() {
     var raw = localStorage.getItem('receipt-scanner.v1');
     if (raw) {
-        try { return JSON.parse(raw); } catch (e) {}
+        try {
+            var db = JSON.parse(raw);
+            if (!db.receipts) db.receipts = [];
+            if (!db.items) db.items = [];
+            if (!db.coupons) db.coupons = [];
+            return db;
+        } catch (e) {}
     }
-    return { receipts: [], items: [] };
+    return { receipts: [], items: [], coupons: [] };
 }
 function saveDB(db) {
     localStorage.setItem('receipt-scanner.v1', JSON.stringify(db));
@@ -475,6 +482,7 @@ function switchTab(tab) {
 function loadData() {
     renderItems();
     renderReceipts();
+    renderCoupons();
 }
 
 function renderItems() {
@@ -554,6 +562,86 @@ function renderReceipts() {
                 db2.items = db2.items.filter(function(it) { return it.receiptId !== id; });
                 saveDB(db2);
                 renderReceipts();
+            }
+        });
+    });
+}
+
+// Купоны
+function addCoupon() {
+    var name = document.getElementById('couponName').value.trim();
+    if (!name) {
+        showError('Введите название купона');
+        return;
+    }
+    var discountRaw = document.getElementById('couponDiscount').value;
+    var discount = discountRaw === '' ? null : parseFloat(discountRaw);
+    if (discount !== null && (isNaN(discount) || discount < 0)) {
+        showError('Скидка должна быть числом ≥ 0');
+        return;
+    }
+    var db = getDB();
+    db.coupons.push({
+        id: makeId(),
+        name: name,
+        number: document.getElementById('couponNumber').value.trim(),
+        discount: discount,
+        until: document.getElementById('couponUntil').value || '',
+        createdAt: new Date().toISOString()
+    });
+    saveDB(db);
+    ['couponName', 'couponNumber', 'couponDiscount', 'couponUntil'].forEach(function(id) {
+        document.getElementById(id).value = '';
+    });
+    renderCoupons();
+    showSuccess('Купон добавлен');
+}
+
+function formatCouponDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? m[3] + '.' + m[2] + '.' + m[1] : '';
+}
+
+function renderCoupons() {
+    var db = getDB();
+    var today = new Date();
+    var todayStr = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
+    // Сначала действующие (ближайший срок сверху), потом без срока, потом просроченные
+    var coupons = db.coupons.slice().sort(function(a, b) {
+        var ae = a.until && a.until < todayStr, be = b.until && b.until < todayStr;
+        if (ae !== be) return ae ? 1 : -1;
+        if (a.until && b.until) return a.until < b.until ? -1 : (a.until > b.until ? 1 : 0);
+        return a.until ? -1 : (b.until ? 1 : 0);
+    });
+    var listEl = document.getElementById('couponsList');
+    if (coupons.length === 0) {
+        listEl.innerHTML = '<div class="empty-state">Нет купонов</div>';
+        return;
+    }
+    var html = '';
+    coupons.forEach(function(c) {
+        var expired = c.until && c.until < todayStr;
+        var details = [];
+        if (c.discount !== null && c.discount !== undefined) details.push('Скидка ' + c.discount + '%');
+        if (c.number) details.push('№ ' + c.number);
+        if (c.until) details.push((expired ? 'просрочен ' : 'до ') + formatCouponDate(c.until));
+        html += '<div class="list-item">' +
+            '<div class="list-item-content">' +
+            '<div class="list-item-title' + (expired ? ' coupon-expired' : '') + '">' + escapeHtml(c.name) + '</div>' +
+            '<div class="list-item-details">' + escapeHtml(details.join(' · ')) + '</div>' +
+            '</div>' +
+            '<div class="list-item-actions"><button class="btn btn-small btn-danger" data-del-coupon="' + escapeHtml(c.id) + '">Удалить</button></div>' +
+            '</div>';
+    });
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-del-coupon]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (confirm('Удалить этот купон?')) {
+                var id = btn.getAttribute('data-del-coupon');
+                var db2 = getDB();
+                db2.coupons = db2.coupons.filter(function(c) { return c.id !== id; });
+                saveDB(db2);
+                renderCoupons();
             }
         });
     });
