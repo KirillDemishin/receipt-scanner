@@ -85,6 +85,17 @@ function setupEvents() {
         // Пустой редактор: пользователь вбивает позиции без фото
         showReviewModal(null, null);
     });
+    var themeBtn = document.getElementById('themeToggle');
+    if (themeBtn) {
+        var savedTheme = localStorage.getItem('receipt-scanner.theme');
+        if (savedTheme === 'dark') document.body.classList.add('dark');
+        themeBtn.addEventListener('click', function() {
+            document.body.classList.toggle('dark');
+            var isDark = document.body.classList.contains('dark');
+            localStorage.setItem('receipt-scanner.theme', isDark ? 'dark' : 'light');
+            themeBtn.textContent = isDark ? 'Тема: свет' : 'Тема: тёмная';
+        });
+    }
     document.querySelectorAll('.tab-btn').forEach(function(btn) {
         btn.addEventListener('click', function() {
             switchTab(btn.dataset.tab);

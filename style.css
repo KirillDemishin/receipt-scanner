@@ -4,15 +4,52 @@
     box-sizing: border-box;
 }
 
+:root {
+    --bg: #f5f5f5;
+    --text: #333;
+    --card: #ffffff;
+    --card-soft: #f8f9fa;
+    --border: #ced4da;
+    --border-soft: #dee2e6;
+    --accent: #007bff;
+    --accent-hover: #0056b3;
+    --btn-bg: #6c757d;
+    --btn-hover: #545b62;
+    --err-bg: #f8d7da;
+    --err-text: #721c24;
+    --succ-bg: #d4edda;
+    --succ-text: #155724;
+    --danger: #dc3545;
+    --muted: #6c757d;
+}
+
+body.dark {
+    --bg: #1e1e1e;
+    --text: #eeeeee;
+    --card: #2b2b2b;
+    --card-soft: #333333;
+    --border: #555555;
+    --border-soft: #444444;
+    --accent: #4da3ff;
+    --accent-hover: #6cb0ff;
+    --btn-bg: #666666;
+    --btn-hover: #555555;
+    --err-bg: #4a1f24;
+    --err-text: #ff9aa8;
+    --succ-bg: #1f4d2b;
+    --succ-text: #9ff0b3;
+    --danger: #ff6b76;
+    --muted: #aaaaaa;
+}
+
 input {
     font-size: 16px;
 }
 
 body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f5f5f5;
-    color: #333;
-    line-height: 1.5;
+    background-color: var(--bg);
+    color: var(--text);
     max-width: 560px;
     margin: 0 auto;
     min-height: 100vh;
@@ -25,7 +62,7 @@ body {
 }
 
 .app-header {
-    background-color: #007bff;
+    background-color: var(--accent);
     color: white;
     padding: 1rem;
     text-align: center;
@@ -62,21 +99,21 @@ body {
 }
 
 .btn-primary {
-    background-color: #007bff;
+    background-color: var(--accent);
     color: white;
 }
 
 .btn-primary:hover {
-    background-color: #0056b3;
+    background-color: var(--accent-hover);
 }
 
 .btn-secondary {
-    background-color: #6c757d;
+    background-color: var(--btn-bg);
     color: white;
 }
 
 .btn-secondary:hover {
-    background-color: #545b62;
+    background-color: var(--btn-hover);
 }
 
 .btn-large {
@@ -87,7 +124,7 @@ body {
 
 .ocr-progress {
     margin-bottom: 1.5rem;
-    background-color: white;
+    background-color: var(--card);
     border-radius: 8px;
     padding: 1rem;
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
@@ -96,7 +133,7 @@ body {
 .progress-bar {
     width: 100%;
     height: 8px;
-    background-color: #e9ecef;
+    background-color: var(--card-soft);
     border-radius: 4px;
     overflow: hidden;
     margin-bottom: 0.5rem;
@@ -104,20 +141,20 @@ body {
 
 .progress-fill {
     height: 100%;
-    background-color: #007bff;
+    background-color: var(--accent);
     width: 0%;
     transition: width 0.3s ease;
 }
 
 .progress-text {
     font-size: 0.9rem;
-    color: #666;
+    color: var(--muted);
     text-align: center;
 }
 
 .tabs {
     display: flex;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--border-soft);
     margin-bottom: 1rem;
 }
 
@@ -133,8 +170,8 @@ body {
 }
 
 .tab-btn.active {
-    border-bottom-color: #007bff;
-    color: #007bff;
+    border-bottom-color: var(--accent);
+    color: var(--accent);
     font-weight: 600;
 }
 
@@ -153,13 +190,13 @@ body {
 .search-box input {
     width: 100%;
     padding: 0.75rem;
-    border: 1px solid #ced4da;
+    border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 16px;
 }
 
 .coupon-form {
-    background-color: white;
+    background-color: var(--card);
     padding: 1rem;
     border-radius: 8px;
     margin-bottom: 1rem;
@@ -169,7 +206,7 @@ body {
 .coupon-form input {
     width: 100%;
     padding: 0.75rem;
-    border: 1px solid #ced4da;
+    border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 16px;
     margin-bottom: 0.75rem;
@@ -190,20 +227,20 @@ body {
 }
 
 .coupon-expired {
-    color: #dc3545;
+    color: var(--danger);
 }
 
 .coupon-used {
-    color: #6c757d;
+    color: var(--muted);
     text-decoration: line-through;
 }
 
 .coupon-used + .list-item-details {
-    color: #6c757d;
+    color: var(--muted);
 }
 
 .summary {
-    background-color: white;
+    background-color: var(--card);
     padding: 1rem;
     border-radius: 8px;
     margin-bottom: 1rem;
@@ -212,7 +249,7 @@ body {
 }
 
 .list {
-    background-color: white;
+    background-color: var(--card);
     border-radius: 8px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
     overflow: hidden;
@@ -221,13 +258,13 @@ body {
 .empty-state {
     padding: 2rem;
     text-align: center;
-    color: #6c757d;
+    color: var(--muted);
     font-size: 0.9rem;
 }
 
 .list-item {
     padding: 1rem;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--border-soft);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -248,7 +285,7 @@ body {
 
 .list-item-details {
     font-size: 0.9rem;
-    color: #666;
+    color: var(--muted);
 }
 
 .list-item-actions {
@@ -294,7 +331,7 @@ body {
 }
 
 .modal-content {
-    background-color: white;
+    background-color: var(--card);
     border-radius: 8px;
     width: 90%;
     max-width: 500px;
@@ -304,7 +341,7 @@ body {
 
 .modal-header {
     padding: 1rem;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--border-soft);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -329,7 +366,7 @@ body {
 }
 
 .qr-info {
-    background-color: #f8f9fa;
+    background-color: var(--card-soft);
     padding: 1rem;
     border-radius: 8px;
     margin-bottom: 1rem;
@@ -362,18 +399,18 @@ body {
 .items-table td {
     padding: 0.5rem;
     text-align: left;
-    border-bottom: 1px solid #dee2e6;
+    border-bottom: 1px solid var(--border-soft);
 }
 
 .items-table th {
     font-weight: 600;
-    background-color: #f8f9fa;
+    background-color: var(--card-soft);
 }
 
 .items-table input {
     width: 100%;
     padding: 0.5rem;
-    border: 1px solid #ced4da;
+    border: 1px solid var(--border);
     border-radius: 4px;
     font-size: 16px;
 }
@@ -395,7 +432,7 @@ body {
 
 .modal-actions {
     padding: 1rem;
-    border-top: 1px solid #dee2e6;
+    border-top: 1px solid var(--border-soft);
     display: flex;
     gap: 1rem;
 }
@@ -406,16 +443,16 @@ body {
 }
 
 .error-message {
-    background-color: #f8d7da;
-    color: #721c24;
+    background-color: var(--err-bg);
+    color: var(--err-text);
     padding: 0.75rem;
     border-radius: 8px;
     margin-bottom: 1rem;
 }
 
 .success-message {
-    background-color: #d4edda;
-    color: #155724;
+    background-color: var(--succ-bg);
+    color: var(--succ-text);
     padding: 0.75rem;
     border-radius: 8px;
     margin-bottom: 1rem;
