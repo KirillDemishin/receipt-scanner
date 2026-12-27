@@ -6,9 +6,9 @@ window.ReceiptParser = {
         // + правка типичных ошибок OCR (латиница-двойник в русском слове, O/З в числе)
         const lat2cyr = { A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', R: 'Р', T: 'Т', X: 'Х', Y: 'У', a: 'а', c: 'с', e: 'е', o: 'о', p: 'р', x: 'х', y: 'у' };
         const fixOcrToken = function(tok) {
-            // токен только из цифр/букв-двойников: "9O" → "90", "1O5" → "105"
-            if (/\d/.test(tok) && /^[0-9OoОоЗз.,]+$/.test(tok) && /[OoОоЗз]/.test(tok)) {
-                return tok.replace(/[OoОо]/g, '0').replace(/[Зз]/g, '3');
+            // токен только из цифр/букв-двойников: "9O" → "90", "В5.В2" → "85.82"
+            if (/\d/.test(tok) && /^[0-9OoОоЗзВвBb.,]+$/.test(tok) && /[OoОоЗзВвBb]/.test(tok)) {
+                return tok.replace(/[OoОо]/g, '0').replace(/[Зз]/g, '3').replace(/[ВвBb]/g, '8');
             }
             const cyr = (tok.match(/[А-Яа-яЁё]/g) || []).length;
             const lat = (tok.match(/[A-Za-z]/g) || []).length;
@@ -164,9 +164,16 @@ window.ReceiptParser = {
 
     parseItems: function(lines, total) {
         const items = [];
+        let pendingName = null; // название товара, под которым идёт строка «цена*кол-во =сумма»
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
+
+            // Адресные строки («... Пер., д. 494», «ул. ...») не товар
+            if (/(?:^|[\s,])д\.\s*\d|(?:^|[\s,.])(?:пер|ул|просп|пр-т|обл|город|россия|индекс|г)\./i.test(line)) {
+                pendingName = null;
+                continue;
+            }
 
             // Шаблон a: name ... qty [КГ|ШТ|...] x price [sum]
             // Примеры: "Хлеб 1 x 100.00 =100.00", "Пакет 1 шт x 5.00 5.00",
@@ -179,6 +186,7 @@ window.ReceiptParser = {
                 let sum = m[4] ? parseFloat(m[4].replace(',', '.')) : null;
                 const item = this.makeItem(name, qty, price, sum);
                 if (item) items.push(item);
+                pendingName = null;
                 continue;
             }
 
@@ -188,6 +196,28 @@ window.ReceiptParser = {
             if (m) {
                 const item = this.makeItem(m[1], this.toNum(m[2]), this.toNum(m[3]), this.toNum(m[4]));
                 if (item) items.push(item);
+                pendingName = null;
+                continue;
+            }
+
+            // Шаблон b2: [name ...] price * qty [ЕД.] [=] sum — товар на строке выше
+            // Примеры: "334.32*0.764 ШТ. =255.42", "85.82*1 Ш. — =85.82"
+            m = line.match(/^([^\d]*?)(\d+(?:[.,]\d+)?)\s*[*xх×]\s*(\d+(?:[.,]\d+)?)\s*[а-яa-z]{0,4}\.?\s*[\s\-—–=]*(\d+(?:[.,]\d+)?)\s*$/i);
+            if (m) {
+                const name = /[а-яёa-z]/i.test(m[1]) ? m[1] : (pendingName || '');
+                const item = this.makeItem(name, this.toNum(m[3]), this.toNum(m[2]), this.toNum(m[4]));
+                if (item) items.push(item);
+                pendingName = null;
+                continue;
+            }
+
+            // Шаблон b3 (OCR-шум «%!» вместо «*1»): "48.90%! Ш. — =48.00"
+            m = line.match(/^([^\d]*?)(\d+(?:[.,]\d+)?)\s*[%!]{1,2}\s*[а-яa-z]{0,3}\.?\s*[\s\-—–=]*(\d+(?:[.,]\d+)?)\s*$/i);
+            if (m) {
+                const name = /[а-яёa-z]/i.test(m[1]) ? m[1] : (pendingName || '');
+                const item = this.makeItem(name, 1, this.toNum(m[2]), this.toNum(m[3]));
+                if (item) items.push(item);
+                pendingName = null;
                 continue;
             }
 
@@ -201,6 +231,7 @@ window.ReceiptParser = {
                 let sum = m[4] ? parseFloat(m[4].replace(',', '.')) : null;
                 const item = this.makeItem(name, qty, price, sum);
                 if (item) items.push(item);
+                pendingName = null;
                 continue;
             }
 
@@ -211,6 +242,7 @@ window.ReceiptParser = {
                 const sum = parseFloat(m[2].replace(',', '.'));
                 const item = this.makeItem(name, 1, sum, sum);
                 if (item) items.push(item);
+                pendingName = null;
                 continue;
             }
 
@@ -229,8 +261,20 @@ window.ReceiptParser = {
                         if (item) {
                             items.push(item);
                             i += 2; // пропускаем использованные строки
+                            pendingName = null;
+                            continue;
                         }
                     }
+                }
+            }
+
+            // Строка-название для следующей строки «цена*кол-во =сумма» (служебное «ТОВАР» пропускаем)
+            if (/[а-яёa-z]/i.test(line) && !/^товар$/i.test(line.trim())) {
+                if (/^\d/.test(line) && !/^\d{1,2}\s+[А-ЯЁA-Zа-яёa-z]/i.test(line)) {
+                    // перенос названия, напр. "170Г/12", или мусорная строка — дописываем
+                    pendingName = pendingName ? pendingName + ' ' + line : line;
+                } else {
+                    pendingName = line;
                 }
             }
         }
@@ -269,9 +313,10 @@ window.ReceiptParser = {
             .replace(/Н[А-ЯA-Z]{0,4}[0-9OОЗ]{1,3}\s*%/gi, ' ')
             // «НАС103», «НДС1О» без % — OCR путает НДС10%
             .replace(/\s(?:НД[СC]|НА[СC]|Н[СC])\s*[0-9OОЗ]{1,3}\s*%?\s*$/gi, ' ')
-            // мусорный код в начале строки
+            // мусорный код / номер позиции в начале строки: "12 ...", "1 САХАР ..."
             .replace(/^\d{2,5}\s+(?=[А-ЯЁA-Z])/, '')
-            .replace(/[\d\s]*[xх*\/=]+[\d\s.]*$/i, '')
+            .replace(/^\d{1,2}\s+(?=[А-ЯЁA-Zа-яёa-z])/, '')
+            .replace(/[\d\s]*[xх*=]+[\d\s.]*$/i, '')
             .replace(/^[\s|.,:;\-]+|[\s|.,:;\-]+$/g, '')
             .replace(/\s+/g, ' ');
     },
