@@ -4,6 +4,14 @@
   "description": "Приложение для сканирования чеков с поддержкой OCR и QR-кодов",
   "start_url": ".",
   "display": "standalone",
+  "share_target": {
+    "action": "/",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": ["files"]
+    }
+  },
   "background_color": "#ffffff",
   "theme_color": "#007bff",
   "icons": [

@@ -105,6 +105,10 @@ function setupEvents() {
     if (searchInput) {
         searchInput.addEventListener('input', renderItems);
     }
+    var receiptsSearchInput = document.getElementById('receiptsSearch');
+    if (receiptsSearchInput) {
+        receiptsSearchInput.addEventListener('input', renderReceipts);
+    }
     document.getElementById('addCouponBtn').addEventListener('click', addCoupon);
     document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
     document.getElementById('exportJsonBtn').addEventListener('click', exportJson);
@@ -553,7 +557,16 @@ function renderItems() {
 
 function renderReceipts() {
     var db = getDB();
+    var term = ((document.getElementById('receiptsSearch') || {}).value || '').trim().toLowerCase();
     var receipts = db.receipts.slice().sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
+    receipts = receipts.filter(function(rec) {
+        if (!term) return true;
+        var names = db.items.filter(function(it) { return it.receiptId === rec.id; })
+            .map(function(it) { return it.name; }).join(' ');
+        return names.toLowerCase().indexOf(term) !== -1 ||
+            String(rec.total).toLowerCase().indexOf(term) !== -1 ||
+            String(rec.createdAt).indexOf(term) !== -1;
+    });
     var listEl = document.getElementById('receiptsList');
     if (receipts.length === 0) {
         listEl.innerHTML = '<div class="empty-state">Нет чеков</div>';
@@ -904,6 +917,16 @@ function registerServiceWorker() {
         if (hadController) window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').catch(function(e) { console.log('SW error', e); });
+}
+
+// Сообщения от Service Worker (share target): {type:'share-file', file}
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function(event) {
+        var data = event.data;
+        if (data && data.type === 'share-file') {
+            if (data.file) processImage(data.file, false);
+        }
+    });
 }
 
 // Вспомогательные функции отображения
