@@ -491,6 +491,7 @@ function loadData() {
     renderItems();
     renderReceipts();
     renderCoupons();
+    renderStats();
 }
 
 function renderItems() {
@@ -675,6 +676,88 @@ function renderCoupons() {
             }
         });
     });
+}
+
+// Статистика
+function itemSum(it) {
+    if (typeof it.sum === 'number' && isFinite(it.sum)) return it.sum;
+    var qty = (typeof it.qty === 'number' && isFinite(it.qty)) ? it.qty : (parseFloat(it.qty) || 0);
+    var price = (typeof it.price === 'number' && isFinite(it.price)) ? it.price : (parseFloat(it.price) || 0);
+    return Math.round((qty * price) * 100) / 100;
+}
+
+function renderStats() {
+    var db = getDB();
+    var items = db.items || [];
+    var count = 0;
+    var totalSum = 0;
+    var byName = {};
+    var byMonth = {};
+    items.forEach(function(it) {
+        count++;
+        var s = itemSum(it);
+        totalSum += s;
+        var name = (it.name || '').trim();
+        if (name) {
+            var key = name.toLowerCase();
+            if (!byName[key]) byName[key] = { name: name, count: 0, sum: 0, min: Infinity, max: -Infinity };
+            var g = byName[key];
+            g.count++;
+            g.sum += s;
+            var p = (typeof it.price === 'number' && isFinite(it.price)) ? it.price : (parseFloat(it.price) || 0);
+            if (p < g.min) g.min = p;
+            if (p > g.max) g.max = p;
+        }
+        if (it.createdAt) {
+            var d = new Date(it.createdAt);
+            if (!isNaN(d.getTime())) {
+                var k = ('0' + (d.getMonth() + 1)).slice(-2) + '.' + d.getFullYear();
+                byMonth[k] = (byMonth[k] || 0) + s;
+            }
+        }
+    });
+    var names = Object.keys(byName).map(function(k) { return byName[k]; });
+    names.sort(function(a, b) { return b.sum - a.sum; });
+    names.forEach(function(g) {
+        if (g.min === Infinity) g.min = 0;
+        if (g.max === -Infinity) g.max = 0;
+    });
+    var months = Object.keys(byMonth).sort();
+    var avgCheck = db.receipts.length
+        ? Math.round(db.receipts.reduce(function(a, r) { return a + (typeof r.total === 'number' ? r.total : 0); }, 0) / db.receipts.length * 100) / 100
+        : 0;
+    var listEl = document.getElementById('statsList');
+    if (!listEl) return;
+    if (count === 0 && names.length === 0 && months.length === 0) {
+        listEl.innerHTML = '<div class="empty-state">Нет данных для статистики</div>';
+        return;
+    }
+    var html = '<div class="summary">Позиций: ' + count + ' · Сумма: ' + totalSum.toFixed(2) + ' ₽ · Средний чек: ' + avgCheck.toFixed(2) + ' ₽</div>';
+    if (names.length > 0) {
+        html += '<div class="list">';
+        names.forEach(function(g) {
+            html += '<div class="list-item">' +
+                '<div class="list-item-content">' +
+                '<div class="list-item-title">' + escapeHtml(g.name) + '</div>' +
+                '<div class="list-item-details">' + g.count + ' ' + (g.count === 1 ? 'позиция' : 'позиций') + ' · сумма ' + g.sum.toFixed(2) + ' ₽ · min ' + g.min.toFixed(2) + ' ₽ · max ' + g.max.toFixed(2) + ' ₽</div>' +
+                '</div>' +
+                '</div>';
+        });
+        html += '</div>';
+    }
+    if (months.length > 0) {
+        html += '<div class="list">';
+        months.forEach(function(k) {
+            html += '<div class="list-item">' +
+                '<div class="list-item-content">' +
+                '<div class="list-item-title">' + escapeHtml(k) + '</div>' +
+                '<div class="list-item-details">сумма ' + byMonth[k].toFixed(2) + ' ₽</div>' +
+                '</div>' +
+                '</div>';
+        });
+        html += '</div>';
+    }
+    listEl.innerHTML = html;
 }
 
 // Экспорт
