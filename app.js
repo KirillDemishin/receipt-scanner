@@ -26,7 +26,8 @@ function initTesseractWorker() {
         showError('Tesseract не загружен (нет интернета для CDN). Добавьте товары вручную.');
         return;
     }
-    ocrWorkerPromise = Tesseract.createWorker('rus+eng', 1, {
+    // Только rus: eng-модель на чеках путает кириллицу с латиницей (BORA, HHTAR)
+    ocrWorkerPromise = Tesseract.createWorker('rus', 1, {
         logger: function(m) {
             var el = document.querySelector('.progress-text');
             if (!el) return;
@@ -44,7 +45,8 @@ function initTesseractWorker() {
         },
         errorHandler: function(e) { console.error('Tesseract error', e); }
     }).then(function(w) {
-        return w.setParameters({ preserve_interword_spaces: '1' }).then(function() {
+        // PSM 6: чек — один блок текста, меньше мусорных строк от QR/картинок
+        return w.setParameters({ preserve_interword_spaces: '1', tessedit_pageseg_mode: '6' }).then(function() {
             ocrWorker = w;
             return w;
         });
@@ -70,6 +72,14 @@ function setupEvents() {
         // Сброс, чтобы повторный выбор того же файла снова вызывал change
         e.target.value = '';
         if (f) processImage(f, qrOnlyMode);
+    });
+    document.getElementById('galleryBtn').addEventListener('click', function() {
+        document.getElementById('galleryInput').click();
+    });
+    document.getElementById('galleryInput').addEventListener('change', function(e) {
+        var f = e.target.files[0];
+        e.target.value = '';
+        if (f) processImage(f, false);
     });
     document.querySelectorAll('.tab-btn').forEach(function(btn) {
         btn.addEventListener('click', function() {
@@ -130,7 +140,7 @@ function recognizeCanvas(canvas) {
 function preprocessForOcr(img) {
     var w0 = img.naturalWidth || img.width;
     var h0 = img.naturalHeight || img.height;
-    var maxSide = 2200, minSide = 1600;
+    var maxSide = 2600, minSide = 1800;
     var max0 = Math.max(w0, h0);
     var scale = Math.min(1, maxSide / max0);
     if (max0 * scale < minSide) scale = minSide / max0;
