@@ -3,11 +3,25 @@ window.ReceiptParser = {
         if (!text || typeof text !== 'string') return { items: [], total: null };
 
         // Нормализация: trim, схлопнуть пробелы, заменить '−'/'—' на '-'
+        // + правка типичных ошибок OCR (латиница-двойник в русском слове, O/З в числе)
+        const lat2cyr = { A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', R: 'Р', T: 'Т', X: 'Х', Y: 'У', a: 'а', c: 'с', e: 'е', o: 'о', p: 'р', x: 'х', y: 'у' };
+        const fixOcrToken = function(tok) {
+            // токен только из цифр/букв-двойников: "9O" → "90", "1O5" → "105"
+            if (/\d/.test(tok) && /^[0-9OoОоЗз.,]+$/.test(tok) && /[OoОоЗз]/.test(tok)) {
+                return tok.replace(/[OoОо]/g, '0').replace(/[Зз]/g, '3');
+            }
+            const cyr = (tok.match(/[А-Яа-яЁё]/g) || []).length;
+            const lat = (tok.match(/[A-Za-z]/g) || []).length;
+            if (cyr >= 2 && lat > 0 && cyr > lat) {
+                return tok.replace(/[A-Za-z]/g, function(ch) { return lat2cyr[ch] || ch; });
+            }
+            return tok;
+        };
         const lines = text
             .split('\n')
             .map(function(l) { return l.trim(); })
             .filter(function(l) { return l.length > 0; })
-            .map(function(l) { return l.replace(/[-−–—]/g, '-').replace(/\s+/g, ' '); });
+            .map(function(l) { return l.replace(/[-−–—]/g, '-').replace(/\s+/g, ' ').replace(/[A-Za-zА-Яа-яЁё0-9]+/g, fixOcrToken); });
 
         // Извлечение итога (последнее число в строке с итогом)
         const total = this.extractTotal(lines);
@@ -168,6 +182,15 @@ window.ReceiptParser = {
                 continue;
             }
 
+            // Шаблон a2 (OCR-шум): name ... qty[КГ|МГ|0Т.] Х [-—] price sum
+            // Примеры: "ХЛЕЬ ... 1.000МГ. Х — 79.99 19.99", "КАРТОФЕЛЬ ... 2,.452КГ Х 54.99 134,84"
+            m = line.match(/^(.+?)\s+(\d+(?:[.,]+\d+)*)\s*[а-яa-z]{0,4}\.?\s*[xх×*]+\s*[-—–=]*\s*(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)\s*$/i);
+            if (m) {
+                const item = this.makeItem(m[1], this.toNum(m[2]), this.toNum(m[3]), this.toNum(m[4]));
+                if (item) items.push(item);
+                continue;
+            }
+
             // Шаблон b: [name ...] price * qty [= sum]
             // Пример: "99.90*1.000 =99.90", "Товар 99.90*1.000 =99.90"
             m = line.match(/^(.*?)(\d+(?:[.,]\d+)?)\s*\*\s*(\d+(?:[.,]\d+)?)(?:\s*=\s*(\d+(?:[.,]\d+)?))?\s*$/);
@@ -212,11 +235,14 @@ window.ReceiptParser = {
             }
         }
 
-        // Если итог чека известен, позиция больше итога — явный мусор OCR
-        if (total !== null && total > 0) {
-            return items.filter(function(it) { return it.sum <= total + 0.01; });
-        }
+        // Итог OCR часто искажён (напр. «ОПЛАТА ... 90»), поэтому по нему не отсеиваем:
+        // мусор отсекает приложение по сумме из QR, когда он есть
         return items;
+    },
+
+    toNum: function(s) {
+        // "2,.452" → 2.452 (OCR путает разделители)
+        return parseFloat(String(s).replace(/,/g, '.').replace(/\.{2,}/g, '.'));
     },
 
     makeItem: function(name, qty, price, sum) {
@@ -239,8 +265,8 @@ window.ReceiptParser = {
     cleanName: function(name) {
         return (name || '')
             .replace(/^\s*\|\s*/, '')
-            // НДС10%, НС10%, НДСТО% и прочие OCR-варианты
-            .replace(/Н[А-ЯA-Z]{0,4}\d{0,2}\s*%/gi, ' ')
+            // НДС10%, НдС22%, НДС1О% (буква О вместо 0) и прочие OCR-варианты
+            .replace(/Н[А-ЯA-Z]{0,4}[0-9OОЗ]{1,3}\s*%/gi, ' ')
             // «НАС103», «НДС1О» без % — OCR путает НДС10%
             .replace(/\s(?:НД[СC]|НА[СC]|Н[СC])\s*[0-9OОЗ]{1,3}\s*%?\s*$/gi, ' ')
             // мусорный код в начале строки
