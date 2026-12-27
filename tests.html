@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тесты парсера чеков</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .test-suite {
+            margin-bottom: 30px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .test-suite h2 {
+            margin-top: 0;
+            color: #333;
+        }
+        .test-case {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            background-color: #f9f9f9;
+        }
+        .test-case.passed {
+            background-color: #d4edda;
+            border-left: 4px solid #28a745;
+        }
+        .test-case.failed {
+            background-color: #f8d7da;
+            border-left: 4px solid #dc3545;
+        }
+        .test-case h3 {
+            margin: 0 0 5px 0;
+            color: #333;
+        }
+        .test-case .result {
+            font-weight: bold;
+        }
+        .test-case .expected {
+            color: #666;
+            margin-top: 5px;
+        }
+        .test-case .actual {
+            color: #333;
+            margin-top: 5px;
+        }
+        .summary {
+            text-align: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        .summary.passed {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .summary.failed {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <h1>Тесты парсера чеков</h1>
+    <div id="testResults"></div>
+    <div id="summary" class="summary"></div>
+
+    <script src="parser.js"></script>
+    <script>
+        // Тесты для parseReceiptText
+        const receiptTests = [
+            {
+                name: "Тест 1: Простая строка товара",
+                input: "Хлеб 1 x 100.00 =100.00",
+                expected: { items: [{name: "Хлеб", qty: 1, price: 100, sum: 100}], total: null }
+            },
+            {
+                name: "Тест 2: Товар без указания суммы",
+                input: "Молоко 2 x 50.00",
+                expected: { items: [{name: "Молоко", qty: 2, price: 50, sum: 100}], total: null }
+            },
+            {
+                name: "Тест 3: Товар с суммой в конце",
+                input: "Сыр 250.00",
+                expected: { items: [{name: "Сыр", qty: 1, price: 250, sum: 250}], total: null }
+            },
+            {
+                name: "Тест 4: Формат price * qty",
+                input: "99.90*1.000 =99.90",
+                expected: { items: [{name: "", qty: 1, price: 99.9, sum: 99.9}], total: null }
+            },
+            {
+                name: "Тест 5: Вертикальный формат",
+                input: "Яблоки\n1 x\n120.00 =120.00",
+                expected: { items: [{name: "Яблоки", qty: 1, price: 120, sum: 120}], total: null }
+            },
+            {
+                name: "Тест 6: Стоп-слово",
+                input: "ИТОГ 1000.00",
+                expected: { items: [], total: 1000 }
+            },
+            {
+                name: "Тест 7: OCR путаница в числах",
+                input: "Около 2 x 300.00 =600.00",
+                expected: { items: [{name: "Около", qty: 2, price: 300, sum: 600}], total: null }
+            },
+            {
+                name: "Тест 8: Некорректная сумма",
+                input: "Товар 2 x 100.00 =199.00",
+                expected: { items: [{name: "Товар", qty: 2, price: 100, sum: 200}], total: null }
+            },
+            {
+                name: "Тест 9: Мусорная строка",
+                input: "1234567890123456",
+                expected: { items: [], total: null }
+            },
+            {
+                name: "Тест 10: Дата",
+                input: "26.12.2023",
+                expected: { items: [], total: null }
+            }
+        ];
+
+        // Тесты для parseQrText
+        const qrTests = [
+            {
+                name: "Тест 1: Валидный чековый QR",
+                input: "t=20240101T1230&s=1234.56&fn=1234567890123456&i=12345&fp=1234567890&n=1",
+                expected: {
+                    raw: "t=20240101T1230&s=1234.56&fn=1234567890123456&i=12345&fp=1234567890&n=1",
+                    isReceiptQr: true,
+                    t: "20240101T1230",
+                    dateText: "01.01.2024 12:30",
+                    sum: 1234.56,
+                    fn: "1234567890123456",
+                    fd: "12345",
+                    fp: "1234567890",
+                    n: "1",
+                    nText: "Приход",
+                    url: null
+                }
+            },
+            {
+                name: "Тест 2: Чековый QR в URL",
+                input: "https://example.com/receipt?t=20240101T1230&s=1234.56&fn=1234567890123456&i=12345&fp=1234567890&n=1",
+                expected: {
+                    raw: "https://example.com/receipt?t=20240101T1230&s=1234.56&fn=1234567890123456&i=12345&fp=1234567890&n=1",
+                    isReceiptQr: true,
+                    t: "20240101T1230",
+                    dateText: "01.01.2024 12:30",
+                    sum: 1234.56,
+                    fn: "1234567890123456",
+                    fd: "12345",
+                    fp: "1234567890",
+                    n: "1",
+                    nText: "Приход",
+                    url: "https://example.com/receipt?t=20240101T1230&s=1234.56&fn=1234567890123456&i=12345&fp=1234567890&n=1"
+                }
+            },
+            {
+                name: "Тест 3: Невалидный QR (нет обязательных параметров)",
+                input: "some random text",
+                expected: {
+                    raw: "some random text",
+                    isReceiptQr: false
+                }
+            },
+            {
+                name: "Тест 4: QR с секундами",
+                input: "t=20240101T123045&s=1000.00&fn=1234567890123456&i=12345&fp=1234567890&n=2",
+                expected: {
+                    raw: "t=20240101T123045&s=1000.00&fn=1234567890123456&i=12345&fp=1234567890&n=2",
+                    isReceiptQr: true,
+                    t: "20240101T123045",
+                    dateText: "01.01.2024 12:30",
+                    sum: 1000,
+                    fn: "1234567890123456",
+                    fd: "12345",
+                    fp: "1234567890",
+                    n: "2",
+                    nText: "Возврат прихода",
+                    url: null
+                }
+            },
+            {
+                name: "Тест 5: QR с &amp;",
+                input: "t=20240101T1230&amp;s=1234.56&amp;fn=1234567890123456&amp;i=12345&amp;fp=1234567890&amp;n=1",
+                expected: {
+                    raw: "t=20240101T1230&amp;s=1234.56&amp;fn=1234567890123456&amp;i=12345&amp;fp=1234567890&amp;n=1",
+                    isReceiptQr: true,
+                    t: "20240101T1230",
+                    dateText: "01.01.2024 12:30",
+                    sum: 1234.56,
+                    fn: "1234567890123456",
+                    fd: "12345",
+                    fp: "1234567890",
+                    n: "1",
+                    nText: "Приход",
+                    url: null
+                }
+            }
+        ];
+
+        // Функция сравнения объектов
+        function deepEqual(actual, expected) {
+            if (actual === expected) return true;
+            if (typeof actual !== 'object' || typeof expected !== 'object' || actual === null || expected === null) {
+                return actual === expected;
+            }
+            
+            const keys1 = Object.keys(actual);
+            const keys2 = Object.keys(expected);
+            
+            if (keys1.length !== keys2.length) return false;
+            
+            for (let key of keys1) {
+                if (!keys2.includes(key)) return false;
+                if (!deepEqual(actual[key], expected[key])) return false;
+            }
+            
+            return true;
+        }
+
+        // Запуск тестов
+        function runTests() {
+            const testResults = document.getElementById('testResults');
+            const summary = document.getElementById('summary');
+            let passed = 0;
+            let total = 0;
+            let results = [];
+
+            // Тесты для parseReceiptText
+            const receiptSuite = document.createElement('div');
+            receiptSuite.className = 'test-suite';
+            receiptSuite.innerHTML = '<h2>Тесты parseReceiptText</h2>';
+            
+            for (let test of receiptTests) {
+                total++;
+                const result = window.ReceiptParser.parseReceiptText(test.input);
+                const passedTest = deepEqual(result, test.expected);
+                
+                if (passedTest) passed++;
+                
+                const testCase = document.createElement('div');
+                testCase.className = `test-case ${passedTest ? 'passed' : 'failed'}`;
+                testCase.innerHTML = `
+                    <h3>${test.name}</h3>
+                    <div class="result">${passedTest ? 'PASS' : 'FAIL'}</div>
+                    <div class="expected">Ожидаемый: ${JSON.stringify(test.expected)}</div>
+                    <div class="actual">Фактический: ${JSON.stringify(result)}</div>
+                `;
+                receiptSuite.appendChild(testCase);
+            }
+            
+            testResults.appendChild(receiptSuite);
+
+            // Тесты для parseQrText
+            const qrSuite = document.createElement('div');
+            qrSuite.className = 'test-suite';
+            qrSuite.innerHTML = '<h2>Тесты parseQrText</h2>';
+            
+            for (let test of qrTests) {
+                total++;
+                const result = window.ReceiptParser.parseQrText(test.input);
+                const passedTest = deepEqual(result, test.expected);
+                
+                if (passedTest) passed++;
+                
+                const testCase = document.createElement('div');
+                testCase.className = `test-case ${passedTest ? 'passed' : 'failed'}`;
+                testCase.innerHTML = `
+                    <h3>${test.name}</h3>
+                    <div class="result">${passedTest ? 'PASS' : 'FAIL'}</div>
+                    <div class="expected">Ожидаемый: ${JSON.stringify(test.expected)}</div>
+                    <div class="actual">Фактический: ${JSON.stringify(result)}</div>
+                `;
+                qrSuite.appendChild(testCase);
+            }
+            
+            testResults.appendChild(qrSuite);
+
+            // Итог
+            summary.className = `summary ${passed === total ? 'passed' : 'failed'}`;
+            summary.textContent = `${passed === total ? 'PASS' : 'FAIL'} ${passed}/${total}`;
+            document.title = `${passed === total ? 'PASS' : 'FAIL'} ${passed}/${total}`;
+        }
+
+        // Запуск тестов при загрузке страницы
+        window.addEventListener('load', runTests);
+    </script>
+</body>
+</html>

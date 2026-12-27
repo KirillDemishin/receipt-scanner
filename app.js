@@ -1,0 +1,559 @@
+// Глобальные состояния
+let ocrWorker = null;
+let ocrWorkerPromise = null;
+let barcodeDet = null;
+let reviewState = null; // { qr: parsedQr|null, rows: [{name,qty,price}] }
+let qrOnlyMode = false;
+
+document.addEventListener('DOMContentLoaded', function() {
+    initTesseractWorker();
+    if ('BarcodeDetector' in window) {
+        try {
+            BarcodeDetector.getSupportedFormats().then(function(f) {
+                if (f.indexOf('qr_code') !== -1) {
+                    barcodeDet = new BarcodeDetector({ formats: ['qr_code'] });
+                }
+            }).catch(function() {});
+        } catch (e) {}
+    }
+    setupEvents();
+    loadData();
+    registerServiceWorker();
+});
+
+function initTesseractWorker() {
+    if (typeof Tesseract === 'undefined') {
+        showError('Tesseract не загружен (нет интернета для CDN). Добавьте товары вручную.');
+        return;
+    }
+    ocrWorkerPromise = Tesseract.createWorker('rus+eng', 1, {
+        logger: function(m) {
+            var el = document.querySelector('.progress-text');
+            if (el) {
+                if (m.status === 'recognizing text') {
+                    var p = Math.round(m.progress * 100);
+                    el.textContent = p + '%';
+                    var bar = document.querySelector('.progress-fill');
+                    if (bar) bar.style.width = p + '%';
+                }
+            }
+        },
+        errorHandler: function(e) { console.error('Tesseract error', e); }
+    }).then(function(w) {
+        return w.setParameters({ preserve_interword_spaces: '1' }).then(function() {
+            ocrWorker = w;
+            return w;
+        });
+    }).catch(function(e) {
+        console.error('Tesseract init failed', e);
+        ocrWorkerPromise = null;
+        showError('Не удалось инициализировать OCR (проверьте интернет). Добавьте товары вручную.');
+        throw e;
+    });
+}
+
+function setupEvents() {
+    document.getElementById('scanReceiptBtn').addEventListener('click', function() {
+        qrOnlyMode = false;
+        document.getElementById('fileInput').click();
+    });
+    document.getElementById('scanQrBtn').addEventListener('click', function() {
+        qrOnlyMode = true;
+        document.getElementById('fileInput').click();
+    });
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+        var f = e.target.files[0];
+        // Сброс, чтобы повторный выбор того же файла снова вызывал change
+        e.target.value = '';
+        if (f) processImage(f, qrOnlyMode);
+    });
+    document.querySelectorAll('.tab-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            switchTab(btn.dataset.tab);
+        });
+    });
+    var searchInput = document.getElementById('itemsSearch');
+    if (searchInput) {
+        searchInput.addEventListener('input', renderItems);
+    }
+    document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+    document.getElementById('exportJsonBtn').addEventListener('click', exportJson);
+    document.querySelector('.close-btn').addEventListener('click', closeModal);
+    document.getElementById('cancelBtn').addEventListener('click', closeModal);
+    document.getElementById('saveBtn').addEventListener('click', saveReceipt);
+}
+
+function processImage(file, qrOnly) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+        var img = new Image();
+        img.onload = function() {
+            showProgress(true);
+            // OCR запускается только если не в режиме «только QR»; ждём готовности воркера
+            var ocrP = (qrOnly || !ocrWorkerPromise) ? Promise.resolve(null)
+                : ocrWorkerPromise.then(function() { return recognizeText(img); }).catch(function() { return null; });
+            var qrP = detectQR(img).catch(function() { return null; });
+            Promise.all([ocrP, qrP]).then(function(results) {
+                showReviewModal(results[0], results[1]);
+                showProgress(false);
+            }).catch(function(err) {
+                console.error(err);
+                showError('Ошибка обработки изображения.');
+                showProgress(false);
+            });
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function showProgress(show) {
+    var el = document.getElementById('ocrProgress');
+    if (el) el.style.display = show ? 'block' : 'none';
+}
+
+function recognizeText(img) {
+    if (!ocrWorker) return Promise.reject(new Error('OCR не готов'));
+    // Создаем canvas с изображением (для Tesseract)
+    return ocrWorker.recognize(img).then(function(res) {
+        return res.data.text;
+    });
+}
+
+function detectQR(img) {
+    // BarcodeDetector, а если не нашёл — fallback на jsQR
+    if (barcodeDet) {
+        return detectWithBarcodeDetector(img).then(function(qr) {
+            return qr || detectWithJsQR(img);
+        });
+    }
+    return detectWithJsQR(img);
+}
+
+function detectWithBarcodeDetector(img) {
+    return new Promise(function(resolve) {
+        var canvas = document.createElement('canvas');
+        var ctx = canvas.getContext('2d');
+        // Масштабирование до ~1600px
+        var maxSide = 1600;
+        var w = img.width, h = img.height;
+        if (w > maxSide || h > maxSide) {
+            if (w > h) { h = (h / w) * maxSide; w = maxSide; }
+            else { w = (w / h) * maxSide; h = maxSide; }
+        }
+        canvas.width = w; canvas.height = h;
+        ctx.drawImage(img, 0, 0, w, h);
+        barcodeDet.detect(canvas).then(function(results) {
+            if (results && results.length > 0 && results[0].rawValue) {
+                resolve(results[0].rawValue);
+            } else {
+                resolve(null);
+            }
+        }).catch(function() { resolve(null); });
+    });
+}
+
+function detectWithJsQR(img) {
+    // Возвращает Promise<string|null>
+    function attempt(sourceImg, maxSide, grayscale) {
+        return new Promise(function(resolve) {
+            var canvas = document.createElement('canvas');
+            var ctx = canvas.getContext('2d');
+            var w = sourceImg.width, h = sourceImg.height;
+            if (w > maxSide || h > maxSide) {
+                if (w > h) { h = (h / w) * maxSide; w = maxSide; }
+                else { w = (w / h) * maxSide; h = maxSide; }
+            }
+            canvas.width = w; canvas.height = h;
+            ctx.drawImage(sourceImg, 0, 0, w, h);
+            var imageData = ctx.getImageData(0, 0, w, h);
+            if (grayscale) {
+                var data = new Uint8ClampedArray(imageData.data.length);
+                for (var i = 0; i < imageData.data.length; i += 4) {
+                    var g = Math.round(imageData.data[i] * 0.299 + imageData.data[i + 1] * 0.587 + imageData.data[i + 2] * 0.114);
+                    data[i] = g; data[i + 1] = g; data[i + 2] = g; data[i + 3] = imageData.data[i + 3];
+                }
+                imageData = new ImageData(data, w, h);
+            }
+            if (typeof jsQR === 'undefined') {
+                resolve(null);
+                return;
+            }
+            var code = jsQR(imageData.data, w, h);
+            resolve(code ? code.data : null);
+        });
+    }
+    return attempt(img, 1600, false).then(function(qr) {
+        if (qr) return qr;
+        // повтор на оригинальном размере (до 3000)
+        return attempt(img, 3000, false).then(function(qr2) {
+            if (qr2) return qr2;
+            // оттенки серого на уменьшенном
+            return attempt(img, 1600, true);
+        });
+    });
+}
+
+// Показ модального окна с результатами скана
+function showReviewModal(ocrText, qrText) {
+    var content = document.getElementById('reviewContent');
+    var html = '';
+
+    var qrData = null;
+    if (qrText) {
+        qrData = window.ReceiptParser.parseQrText(qrText);
+    }
+
+    // Блок метаданных из QR
+    if (qrData) {
+        if (qrData.isReceiptQr) {
+            html += '<div class="qr-info">';
+            html += '<h3>Метаданные чека (из QR)</h3>';
+            html += '<div class="qr-info-item"><span>Дата:</span><span>' + escapeHtml(qrData.dateText) + '</span></div>';
+            html += '<div class="qr-info-item"><span>Сумма:</span><span>' + (qrData.sum ? qrData.sum.toFixed(2) : '0') + ' ₽</span></div>';
+            html += '<div class="qr-info-item"><span>ФН:</span><span>' + escapeHtml(qrData.fn) + '</span></div>';
+            html += '<div class="qr-info-item"><span>ФД:</span><span>' + escapeHtml(qrData.fd) + '</span></div>';
+            html += '<div class="qr-info-item"><span>ФП:</span><span>' + escapeHtml(qrData.fp) + '</span></div>';
+            html += '<div class="qr-info-item"><span>Признак расчёта:</span><span>' + escapeHtml(qrData.nText) + '</span></div>';
+            html += '</div>';
+        } else {
+            html += '<div class="error-message">QR распознан, но это не чек: ' + escapeHtml(qrText) + '</div>';
+        }
+    }
+
+    // Товары из OCR
+    var items = [];
+    if (ocrText) {
+        var parsed = window.ReceiptParser.parseReceiptText(ocrText);
+        items = parsed.items;
+    }
+    if (items.length === 0) {
+        html += '<div class="error-message">OCR не распознал товары. Добавьте их вручную.</div>';
+    }
+
+    // Таблица-редактор товаров
+    html += '<h3>Товары</h3>';
+    html += '<table class="items-table">';
+    html += '<thead><tr><th>Название</th><th>Кол-во</th><th>Цена</th><th>Сумма</th><th></th></tr></thead>';
+    html += '<tbody id="itemsTableBody">';
+    items.forEach(function(item, idx) {
+        html += createItemRowHtml(item, idx);
+    });
+    if (items.length === 0) {
+        // пустая строка для ручного ввода
+        html += createItemRowHtml({ name: '', qty: 1, price: 0 }, items.length);
+    }
+    html += '</tbody></table>';
+    html += '<button class="btn btn-secondary" id="addItemBtn">+ Добавить строку</button>';
+
+    content.innerHTML = html;
+
+    // Состояние для сохранения
+    reviewState = { qr: (qrData && qrData.isReceiptQr) ? qrData : null, rows: [] };
+
+    // Привязываем обработчики
+    var tbody = document.getElementById('itemsTableBody');
+    tbody.querySelectorAll('input').forEach(function(inp) {
+        inp.addEventListener('input', updateRowSum);
+    });
+    var addBtn = document.getElementById('addItemBtn');
+    if (addBtn) addBtn.addEventListener('click', addItemRow);
+
+    // Удаление строк
+    tbody.querySelectorAll('.removeRowBtn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var tr = btn.closest('tr');
+            if (tr) tr.remove();
+        });
+    });
+
+    // Сохранить
+}
+
+function createItemRowHtml(item, idx) {
+    var name = item && item.name ? escapeHtml(String(item.name)) : '';
+    var qty = (item && item.qty !== undefined) ? item.qty : 1;
+    var price = (item && item.price !== undefined) ? item.price : 0;
+    var sum = (item && item.sum !== undefined) ? item.sum : (qty * price);
+    var html = '<tr data-idx="' + idx + '">';
+    html += '<td><input type="text" class="row-name" value="' + name + '" placeholder="Название"></td>';
+    html += '<td><input type="number" class="row-qty" value="' + qty + '" step="0.001" min="0" placeholder="Кол-во"></td>';
+    html += '<td><input type="number" class="row-price" value="' + price + '" step="0.01" min="0" placeholder="Цена"></td>';
+    html += '<td><input type="text" class="row-sum" value="' + sum.toFixed(2) + '" readonly></td>';
+    html += '<td><button class="btn btn-small btn-danger removeRowBtn">Удалить</button></td>';
+    html += '</tr>';
+    return html;
+}
+
+function addItemRow() {
+    var tbody = document.getElementById('itemsTableBody');
+    if (!tbody) return;
+    var tr = document.createElement('tr');
+    var idx = tbody.children.length;
+    tr.innerHTML = createItemRowHtml({ name: '', qty: 1, price: 0 }, idx);
+    tbody.appendChild(tr);
+    tr.querySelectorAll('input').forEach(function(inp) {
+        inp.addEventListener('input', updateRowSum);
+    });
+    tr.querySelectorAll('.removeRowBtn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            tr.remove();
+        });
+    });
+}
+
+function updateRowSum(e) {
+    if (e.target.classList.contains('row-sum')) return;
+    var tr = e.target.closest('tr');
+    if (!tr) return;
+    var qty = parseFloat(tr.querySelector('.row-qty').value) || 0;
+    var price = parseFloat(tr.querySelector('.row-price').value) || 0;
+    tr.querySelector('.row-sum').value = (Math.round(qty * price * 100) / 100).toFixed(2);
+}
+
+function closeModal() {
+    var modal = document.getElementById('reviewModal');
+    if (modal) modal.style.display = 'none';
+    reviewState = null;
+}
+
+function collectRows() {
+    var rows = [];
+    var tbody = document.getElementById('itemsTableBody');
+    if (!tbody) return rows;
+    tbody.querySelectorAll('tr').forEach(function(tr) {
+        var nameInput = tr.querySelector('.row-name');
+        var qtyInput = tr.querySelector('.row-qty');
+        var priceInput = tr.querySelector('.row-price');
+        if (!nameInput || !qtyInput || !priceInput) return;
+        var name = nameInput.value.trim();
+        var qty = parseFloat(qtyInput.value) || 0;
+        var price = parseFloat(priceInput.value) || 0;
+        rows.push({ name: name, qty: qty, price: price });
+    });
+    return rows;
+}
+
+function saveReceipt() {
+    if (!reviewState) return;
+    var rows = collectRows();
+    var validItems = [];
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (r.name && r.qty > 0 && r.price >= 0) {
+            var sum = Math.round(r.qty * r.price * 100) / 100;
+            if (sum > 0) {
+                validItems.push({ name: r.name, qty: r.qty, price: r.price, sum: sum });
+            }
+        }
+    }
+    // Валидация: хотя бы один товар с непустым названием и суммой > 0, ИЛИ есть метаданные QR
+    if (validItems.length === 0 && !reviewState.qr) {
+        showError('Добавьте хотя бы один товар с непустым названием и суммой > 0, либо есть метаданные QR.');
+        return;
+    }
+    var total;
+    if (validItems.length > 0) {
+        total = validItems.reduce(function(s, it) { return s + it.sum; }, 0);
+    } else {
+        total = reviewState.qr.sum || 0;
+    }
+    // Создаем receipt
+    var db = getDB();
+    var receipt = {
+        id: makeId(),
+        createdAt: new Date().toISOString(),
+        qr: reviewState.qr,
+        total: total
+    };
+    db.receipts.push(receipt);
+    validItems.forEach(function(it) {
+        db.items.push({
+            id: makeId(),
+            receiptId: receipt.id,
+            name: it.name,
+            qty: it.qty,
+            price: it.price,
+            sum: it.sum,
+            createdAt: new Date().toISOString()
+        });
+    });
+    saveDB(db);
+    closeModal();
+    loadData();
+    showSuccess('Чек сохранен');
+}
+
+// Работа с базой данных localStorage
+function getDB() {
+    var raw = localStorage.getItem('receipt-scanner.v1');
+    if (raw) {
+        try { return JSON.parse(raw); } catch (e) {}
+    }
+    return { receipts: [], items: [] };
+}
+function saveDB(db) {
+    localStorage.setItem('receipt-scanner.v1', JSON.stringify(db));
+}
+function makeId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+// Отрисовка вкладок
+function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.tab === tab); });
+    document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.toggle('active', c.id === tab + 'Tab'); });
+}
+
+function loadData() {
+    renderItems();
+    renderReceipts();
+}
+
+function renderItems() {
+    var db = getDB();
+    var term = (document.getElementById('itemsSearch') || {}).value || '';
+    var items = db.items.filter(function(it) {
+        return term ? it.name.toLowerCase().indexOf(term.toLowerCase()) !== -1 : true;
+    });
+    // сортировка: новые сверху
+    items.sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
+    document.getElementById('itemsCount').textContent = items.length;
+    var total = 0;
+    items.forEach(function(it) { total += it.sum; });
+    document.getElementById('itemsTotal').textContent = total.toFixed(2) + ' ₽';
+    var listEl = document.getElementById('itemsList');
+    if (items.length === 0) {
+        listEl.innerHTML = '<div class="empty-state">Нет товаров</div>';
+        return;
+    }
+    var html = '';
+    items.forEach(function(it) {
+        var date = new Date(it.createdAt).toLocaleDateString('ru-RU');
+        html += '<div class="list-item">' +
+            '<div class="list-item-content">' +
+            '<div class="list-item-title">' + escapeHtml(it.name) + '</div>' +
+            '<div class="list-item-details">' + it.qty + ' × ' + it.price.toFixed(2) + ' = ' + it.sum.toFixed(2) + ' ₽ · ' + date + '</div>' +
+            '</div>' +
+            '<div class="list-item-actions"><button class="btn btn-small btn-danger" data-del-item="' + it.id + '">Удалить</button></div>' +
+            '</div>';
+    });
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-del-item]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (confirm('Удалить эту позицию?')) {
+                var id = btn.getAttribute('data-del-item');
+                var db2 = getDB();
+                db2.items = db2.items.filter(function(it) { return it.id !== id; });
+                saveDB(db2);
+                renderItems();
+            }
+        });
+    });
+}
+
+function renderReceipts() {
+    var db = getDB();
+    var receipts = db.receipts.slice().sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
+    var listEl = document.getElementById('receiptsList');
+    if (receipts.length === 0) {
+        listEl.innerHTML = '<div class="empty-state">Нет чеков</div>';
+        return;
+    }
+    var html = '';
+    receipts.forEach(function(rec) {
+        var date = new Date(rec.createdAt).toLocaleString('ru-RU');
+        var recItems = db.items.filter(function(it) { return it.receiptId === rec.id; });
+        var hasQr = rec.qr && rec.qr.isReceiptQr;
+        html += '<div class="list-item">' +
+            '<div class="list-item-content">' +
+            '<div class="list-item-title">' + date + ' · ' + rec.total.toFixed(2) + ' ₽</div>';
+        if (hasQr) {
+            html += '<div class="list-item-details">ФН: ' + escapeHtml(rec.qr.fn) + ' · ФД: ' + escapeHtml(rec.qr.fd) + '</div>';
+        }
+        html += '<div class="list-item-details">' + recItems.length + ' позиций</div>' +
+            '<div class="list-item-details">' + recItems.map(function(it) { return escapeHtml(it.name); }).join(', ') + '</div>' +
+            '</div>';
+        html += '<div class="list-item-actions"><button class="btn btn-small btn-danger" data-del-receipt="' + rec.id + '">Удалить</button></div>';
+        html += '</div>';
+    });
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-del-receipt]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (confirm('Удалить этот чек и все его позиции?')) {
+                var id = btn.getAttribute('data-del-receipt');
+                var db2 = getDB();
+                db2.receipts = db2.receipts.filter(function(r) { return r.id !== id; });
+                db2.items = db2.items.filter(function(it) { return it.receiptId !== id; });
+                saveDB(db2);
+                renderReceipts();
+            }
+        });
+    });
+}
+
+// Экспорт
+function exportCsv() {
+    var db = getDB();
+    if (!db.items || db.items.length === 0) { showError('Нет данных для экспорта'); return; }
+    var rows = db.items.map(function(it) {
+        var rec = db.receipts.find(function(r) { return r.id === it.receiptId; });
+        var date = new Date(it.createdAt).toLocaleDateString('ru-RU');
+        var chk = rec ? 'Чек #' + rec.id.slice(-4) : '';
+        return [date, chk, it.name, it.qty, it.price.toFixed(2), it.sum.toFixed(2)].join(';');
+    });
+    var csv = '\uFEFF' + 'Дата;Чек;Товар;Кол-во;Цена;Сумма\n';
+    csv += rows.join('\n');
+    download(csv, 'receipts.csv', 'text/csv;charset=utf-8');
+}
+
+function exportJson() {
+    var db = getDB();
+    download(JSON.stringify(db, null, 2), 'receipts.json', 'application/json');
+}
+
+function download(content, filename, mime) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+// Service Worker регистрация (только http/https)
+function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    var proto = window.location.protocol;
+    if (proto !== 'http:' && proto !== 'https:') return;
+    navigator.serviceWorker.register('sw.js').catch(function(e) { console.log('SW error', e); });
+}
+
+// Вспомогательные функции отображения
+function showError(msg) {
+    var div = document.createElement('div');
+    div.className = 'error-message';
+    div.textContent = msg;
+    document.querySelector('.app-main').prepend(div);
+    setTimeout(function() { if (div.parentNode) div.parentNode.removeChild(div); }, 5000);
+}
+function showSuccess(msg) {
+    var div = document.createElement('div');
+    div.className = 'success-message';
+    div.textContent = msg;
+    document.querySelector('.app-main').prepend(div);
+    setTimeout(function() { if (div.parentNode) div.parentNode.removeChild(div); }, 3000);
+}
+function escapeHtml(s) {
+    // Экранируем и кавычки — значения попадают в атрибуты value="..."
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}

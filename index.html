@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Сканер чеков</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#007bff">
+</head>
+<body>
+    <div class="app">
+        <header class="app-header">
+            <h1>Сканер чеков</h1>
+        </header>
+        
+        <main class="app-main">
+            <div class="scan-section">
+                <button id="scanReceiptBtn" class="btn btn-primary btn-large">
+                    Сканировать чек
+                </button>
+                <button id="scanQrBtn" class="btn btn-secondary btn-large">
+                    Сканировать QR
+                </button>
+                <input type="file" id="fileInput" accept="image/*" capture="environment" style="display: none;">
+            </div>
+            
+            <div id="ocrProgress" class="ocr-progress" style="display: none;">
+                <div class="progress-bar">
+                    <div class="progress-fill"></div>
+                </div>
+                <div class="progress-text">0%</div>
+            </div>
+            
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="items">Товары</button>
+                <button class="tab-btn" data-tab="receipts">Чеки</button>
+            </div>
+            
+            <div class="tab-content active" id="itemsTab">
+                <div class="search-box">
+                    <input type="text" id="itemsSearch" placeholder="Поиск по названию...">
+                </div>
+                <div class="summary">
+                    Позиций: <span id="itemsCount">0</span> · Сумма: <span id="itemsTotal">0 ₽</span>
+                </div>
+                <div id="itemsList" class="list">
+                    <div class="empty-state">Нет товаров</div>
+                </div>
+            </div>
+            
+            <div class="tab-content" id="receiptsTab">
+                <div id="receiptsList" class="list">
+                    <div class="empty-state">Нет чеков</div>
+                </div>
+            </div>
+            
+            <div class="actions">
+                <button id="exportCsvBtn" class="btn btn-secondary">Экспорт CSV</button>
+                <button id="exportJsonBtn" class="btn btn-secondary">Экспорт JSON</button>
+            </div>
+        </main>
+    </div>
+    
+    <div id="reviewModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Проверка чека</h2>
+                <button class="close-btn">&times;</button>
+            </div>
+            <div id="reviewContent"></div>
+            <div class="modal-actions">
+                <button id="cancelBtn" class="btn btn-secondary">Отмена</button>
+                <button id="saveBtn" class="btn btn-primary">Сохранить в базу</button>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+    <script src="parser.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
