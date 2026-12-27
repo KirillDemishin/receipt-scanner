@@ -19,6 +19,9 @@
     --err-text: #721c24;
     --succ-bg: #d4edda;
     --succ-text: #155724;
+    --neon: #00f0ff;
+    --neon2: #ff2ee6;
+    --neon-glow: rgba(0, 240, 255, 0.45);
     --danger: #dc3545;
     --muted: #6c757d;
 }
@@ -38,6 +41,9 @@ body.dark {
     --err-text: #ff9aa8;
     --succ-bg: #1f4d2b;
     --succ-text: #9ff0b3;
+    --neon: #00f0ff;
+    --neon2: #ff2ee6;
+    --neon-glow: rgba(0, 240, 255, 0.45);
     --danger: #ff6b76;
     --muted: #aaaaaa;
 }
@@ -62,11 +68,11 @@ body {
 }
 
 .app-header {
-    background-color: var(--accent);
+    background: linear-gradient(135deg, var(--neon), var(--neon2));
     color: white;
     padding: 1rem;
     text-align: center;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    box-shadow: 0 0 18px var(--neon-glow);
 }
 
 .app-header h1 {
@@ -87,7 +93,7 @@ body {
     display: inline-block;
     padding: 0.75rem 1.5rem;
     border: none;
-    border-radius: 8px;
+    border-radius: 999px;
     font-size: 1rem;
     font-weight: 500;
     text-align: center;
@@ -101,6 +107,7 @@ body {
 .btn-primary {
     background-color: var(--accent);
     color: white;
+    box-shadow: 0 0 12px var(--neon-glow);
 }
 
 .btn-primary:hover {
@@ -110,6 +117,7 @@ body {
 .btn-secondary {
     background-color: var(--btn-bg);
     color: white;
+    box-shadow: 0 0 12px var(--neon-glow);
 }
 
 .btn-secondary:hover {
@@ -170,8 +178,8 @@ body {
 }
 
 .tab-btn.active {
-    border-bottom-color: var(--accent);
-    color: var(--accent);
+    border-bottom-color: var(--neon);
+    color: var(--neon);
     font-weight: 600;
 }
 
@@ -193,6 +201,12 @@ body {
     border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 16px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.search-box input:focus {
+    border-color: var(--neon);
+    box-shadow: 0 0 8px var(--neon-glow);
 }
 
 .coupon-form {
@@ -268,6 +282,11 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    transition: background-color 0.2s;
+}
+
+.list-item:hover {
+    background-color: var(--card-soft);
 }
 
 .list-item:last-child {
@@ -297,6 +316,13 @@ body {
 
 .list-item-actions .btn {
     margin-bottom: 0;
+}
+
+/* неоновые панели */
+.coupon-form, .summary, .list, .ocr-progress, .modal-content {
+    border: 1px solid var(--neon);
+    box-shadow: 0 0 14px var(--neon-glow);
+    border-radius: 12px;
 }
 
 .btn-small {
