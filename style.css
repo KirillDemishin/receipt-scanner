@@ -19,9 +19,6 @@
     --err-text: #721c24;
     --succ-bg: #d4edda;
     --succ-text: #155724;
-    --neon: #00f0ff;
-    --neon2: #ff2ee6;
-    --neon-glow: rgba(0, 240, 255, 0.45);
     --danger: #dc3545;
     --muted: #6c757d;
 }
@@ -41,9 +38,6 @@ body.dark {
     --err-text: #ff9aa8;
     --succ-bg: #1f4d2b;
     --succ-text: #9ff0b3;
-    --neon: #00f0ff;
-    --neon2: #ff2ee6;
-    --neon-glow: rgba(0, 240, 255, 0.45);
     --danger: #ff6b76;
     --muted: #aaaaaa;
 }
@@ -68,17 +62,16 @@ body {
 }
 
 .app-header {
-    background: linear-gradient(135deg, var(--neon), var(--neon2));
+    background-color: var(--accent);
     color: white;
     padding: 1rem;
     text-align: center;
-    box-shadow: 0 0 18px var(--neon-glow);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
 }
 
 .app-header h1 {
     font-size: 1.5rem;
     font-weight: 600;
-    text-shadow: 0 0 10px rgba(255,255,255,0.8), 0 0 20px var(--neon-glow);
 }
 
 .app-main {
@@ -94,7 +87,7 @@ body {
     display: inline-block;
     padding: 0.75rem 1.5rem;
     border: none;
-    border-radius: 999px;
+    border-radius: 8px;
     font-size: 1rem;
     font-weight: 500;
     text-align: center;
@@ -108,25 +101,15 @@ body {
 .btn-primary {
     background-color: var(--accent);
     color: white;
-    box-shadow: 0 0 12px var(--neon-glow);
 }
 
 .btn-primary:hover {
     background-color: var(--accent-hover);
-    box-shadow: 0 0 20px var(--neon-glow), 0 0 36px rgba(255,46,230,0.25);
-    transform: translateY(-1px);
 }
 
 .btn-secondary {
     background-color: var(--btn-bg);
     color: white;
-    box-shadow: 0 0 12px var(--neon-glow);
-}
-
-.btn-secondary:hover {
-    background-color: var(--btn-hover);
-    box-shadow: 0 0 18px var(--neon-glow);
-    transform: translateY(-1px);
 }
 
 .btn-secondary:hover {
@@ -158,10 +141,9 @@ body {
 
 .progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--neon), var(--neon2));
+    background-color: var(--accent);
     width: 0%;
     transition: width 0.3s ease;
-    box-shadow: 0 0 10px var(--neon-glow);
 }
 
 .progress-text {
@@ -188,8 +170,8 @@ body {
 }
 
 .tab-btn.active {
-    border-bottom-color: var(--neon);
-    color: var(--neon);
+    border-bottom-color: var(--accent);
+    color: var(--accent);
     font-weight: 600;
 }
 
@@ -211,12 +193,6 @@ body {
     border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 16px;
-    transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.search-box input:focus {
-    border-color: var(--neon);
-    box-shadow: 0 0 8px var(--neon-glow);
 }
 
 .coupon-form {
@@ -234,12 +210,6 @@ body {
     border-radius: 8px;
     font-size: 16px;
     margin-bottom: 0.75rem;
-    transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.coupon-form input:focus {
-    border-color: var(--neon);
-    box-shadow: 0 0 8px var(--neon-glow);
 }
 
 .coupon-form-row {
@@ -298,11 +268,6 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    transition: background-color 0.2s;
-}
-
-.list-item:hover {
-    background-color: var(--card-soft);
 }
 
 .list-item:last-child {
@@ -332,13 +297,6 @@ body {
 
 .list-item-actions .btn {
     margin-bottom: 0;
-}
-
-/* неоновые панели */
-.coupon-form, .summary, .list, .ocr-progress, .modal-content {
-    border: 1px solid var(--neon);
-    box-shadow: 0 0 14px var(--neon-glow);
-    border-radius: 12px;
 }
 
 .btn-small {
